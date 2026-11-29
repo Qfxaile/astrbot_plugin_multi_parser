@@ -1,6 +1,7 @@
 import httpx
 
 from ...core.contracts import ParseResult
+from ...core.settings import PluginSettings
 from .common import original_image_url
 
 
@@ -80,15 +81,20 @@ class BilibiliVideoContent:
 
     async def _get_play_url(self, cid: str, video_id: str) -> str:
         id_type = self._id_type(video_id)
+        quality = PluginSettings(self.config).choice(
+            "bilibili_video_quality",
+            {"16", "32", "64", "80", "112"},
+            "16",
+        )
         if id_type == "bvid":
             api_url = (
                 "https://api.bilibili.com/x/player/playurl"
-                f"?bvid={video_id}&cid={cid}&qn=16&type=mp4&platform=html5"
+                f"?bvid={video_id}&cid={cid}&qn={quality}&type=mp4&platform=html5"
             )
         elif id_type == "aid":
             api_url = (
                 "https://api.bilibili.com/x/player/playurl"
-                f"?avid={video_id[2:]}&cid={cid}&qn=16&type=mp4&platform=html5"
+                f"?avid={video_id[2:]}&cid={cid}&qn={quality}&type=mp4&platform=html5"
             )
         else:
             return ""

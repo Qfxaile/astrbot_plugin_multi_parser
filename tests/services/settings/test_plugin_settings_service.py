@@ -124,6 +124,7 @@ async def test_native_menu_updates_live_values_and_keeps_unrelated_config():
     "invalid",
     [
         {"forward_mode": "unknown"},
+        {"bilibili_video_quality": "2160"},
         {"send_video_preview": "false"},
         {"non_forward_message_limit": -2},
         {"enable_ai_summary": "true"},

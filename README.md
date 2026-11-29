@@ -182,6 +182,7 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 | 配置项 | 默认值 | 作用 |
 | --- | --- | --- |
 | `send_video_by_url` | `true` | 通过远程 URL 发送视频 |
+| `bilibili_video_quality` | `360P` | B站视频目标清晰度；较高清晰度受账号权限和视频可用档位限制，接口可能返回更低档位 |
 | `max_video_size_mb` | `50` | 视频直发上限；小于等于 `0` 表示不限制 |
 | `video_over_limit_action` | `direct_link` | 超限或发送失败时仅提示、发送直链或尝试发送群文件 |
 | `allow_unknown_video_size` | `false` | 大小未知时是否仍尝试直发 |
