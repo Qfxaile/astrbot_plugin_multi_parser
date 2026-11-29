@@ -1226,6 +1226,40 @@ async def test_bilibili_retries_lower_quality_when_requested_quality_needs_login
 
 
 @pytest.mark.asyncio
+async def test_bilibili_retries_lower_quality_when_play_url_list_is_empty(monkeypatch):
+    requested_qualities = []
+    async_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        quality = request.url.params["qn"]
+        requested_qualities.append(quality)
+        payload = (
+            {"code": 0, "data": {"quality": 80, "durl": []}}
+            if quality == "80"
+            else {
+                "code": 0,
+                "data": {
+                    "quality": 64,
+                    "durl": [{"url": "https://video.example/720p.mp4"}],
+                },
+            }
+        )
+        return httpx.Response(200, json=payload, request=request)
+
+    monkeypatch.setattr(
+        bilibili.httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    parser = bilibili.BilibiliParser({"bilibili_video_quality": "80"})
+
+    play_url = await parser._get_play_url("123", "BV1xx411c7mD")
+
+    assert play_url == "https://video.example/720p.mp4"
+    assert requested_qualities == ["80", "64"]
+
+
+@pytest.mark.asyncio
 async def test_bilibili_rejects_external_image_without_request():
     requested_urls = []
 

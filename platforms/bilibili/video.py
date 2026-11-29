@@ -121,7 +121,16 @@ class BilibiliVideoContent:
                 data = response.json()
                 last_payload = data
                 if isinstance(data, dict) and data.get("code") == 0:
-                    play_url = data.get("data", {}).get("durl", [{}])[0].get("url", "")
+                    play_data = data.get("data")
+                    durl = (
+                        play_data.get("durl") if isinstance(play_data, dict) else None
+                    )
+                    first_stream = durl[0] if isinstance(durl, list) and durl else None
+                    play_url = (
+                        first_stream.get("url", "")
+                        if isinstance(first_stream, dict)
+                        else ""
+                    )
                     if play_url:
                         return play_url
                 code = data.get("code") if isinstance(data, dict) else None
