@@ -310,6 +310,14 @@
     "default": true,
     "hint": "解析到视频直链后，直接通过 URL 发送视频。"
   },
+  "bilibili_video_quality": {
+    "description": "B站视频清晰度",
+    "type": "string",
+    "default": "16",
+    "options": ["16", "32", "64", "80", "112"],
+    "labels": ["360P", "480P", "720P", "1080P", "1080P 高码率"],
+    "hint": "目标清晰度受账号权限和视频可用档位限制。"
+  },
   "max_video_size_mb": {
     "description": "视频大小上限",
     "type": "float",

@@ -112,7 +112,7 @@ description: Use when Codex 在 AstrBot 多平台内容解析插件仓库中开�
 
 ### 同步项目指导文档
 
-平台清单、模块职责、公共 API、目录结构、配置、依赖、命令权限或验证流程变化时，必须在同次变更中检查并更新根目录 `AGENTS.md` 和 `CLAUDE.md`（两者必须同步）以及本 Skill。
+平台清单、模块职责、公共 API、目录结构、配置、依赖、命令权限或验证流程变化时，按本指南检查并更新根目录 `AGENTS.md` 和 `CLAUDE.md`（两者必须同步）。只有 AI 查找、实现、验证和交付流程本身变化时，才在同次变更中更新本 Skill。功能、配置或其他项目事实变化不要求修改本 Skill。
 
 **镜像文档同步：**
 - `AGENTS.md` (Codex) 和 `CLAUDE.md` (Claude Code) 内容必须完全相同
@@ -133,7 +133,7 @@ description: Use when Codex 在 AstrBot 多平台内容解析插件仓库中开�
 
 - 差异只包含本次目标，未覆盖用户改动。
 - 新行为有回归测试，安全边界和敏感信息不泄漏已覆盖。
-- README、CHANGELOG、`AGENTS.md`、项目 Skill、配置 Schema 和元数据描述与当前代码一致，没有固定盘符、父目录、解释器或虚拟环境路径。
+- README、CHANGELOG、配置 Schema 和元数据描述与当前代码一致。`AGENTS.md` 与 `CLAUDE.md` 内容一致。本 Skill 引用的路径、模块和 AI 工作流程适用于当前仓库。文档不得依赖固定盘符、父目录、解释器或虚拟环境路径。
 - 提交和 PR 使用中文，提交信息符合 Conventional Commits。
 - 功能分支来自最新 `develop`，开发 PR 的目标为 `develop`；版本校验已通过，PR 正文列出各分支版本。涉及发布时，发布 PR 的目标为 `main`，沿用已确认版本且发布资料已同步。
 - 核对 PR 方向与合并方式；GitHub 的 `develop` 目标规则同时允许 Squash 和 Merge commit，不能替代这一步。
