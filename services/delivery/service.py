@@ -113,8 +113,18 @@ class DeliveryService:
         include_video_url: bool,
         include_video: bool = False,
     ) -> tuple[list, bool]:
+        if (
+            result.media.video_url
+            and include_video
+            and not self.policy.send_video_preview()
+        ):
+            return [], False
+
         info_chain = self._filter_output_links(
-            ParseResultRenderer.info_chain(result, include_video_url=include_video_url)
+            ParseResultRenderer.info_chain(
+                result,
+                include_video_url=include_video_url,
+            )
         )
         if not info_chain:
             return [], False

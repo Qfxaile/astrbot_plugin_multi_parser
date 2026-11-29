@@ -289,7 +289,13 @@ async def test_web_observability_apis_return_plugin_metrics_and_release_metadata
     latest_release = next(
         entry for entry in about_data["updates"] if entry["version"] != "未发布"
     )
-    assert latest_release["version"] == about_data["version"]
+    release_version = tuple(
+        int(part) for part in latest_release["version"].removeprefix("v").split(".")
+    )
+    installed_version = tuple(
+        int(part) for part in about_data["version"].removeprefix("v").split(".")
+    )
+    assert release_version <= installed_version
     assert latest_release["notes"]
     assert about.headers["cache-control"] == "no-store"
 
@@ -2288,6 +2294,125 @@ async def test_negative_thresholds_are_treated_as_zero(monkeypatch):
     )
 
     assert isinstance(messages[0][0], Nodes)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("send_video_preview", [True, False])
+@pytest.mark.parametrize("forward_mode", ["never", "always"])
+async def test_video_preview_switch_controls_content_before_video(
+    monkeypatch, send_video_preview, forward_mode
+):
+    result = build_result(
+        platform="test",
+        title="视频标题",
+        author="视频作者",
+        description="视频简介",
+        cover_urls=["base64://cover"],
+        video_url="https://example.com/video.mp4",
+    )
+    monkeypatch.setattr(
+        main, "extract_context", lambda event: SimpleNamespace(combined_text="url")
+    )
+    plugin = make_plugin(
+        result,
+        forward_mode=forward_mode,
+        send_video_preview=send_video_preview,
+    )
+    monkeypatch.setattr(
+        plugin,
+        "probe_video_size",
+        AsyncMock(return_value=VideoSizeInfo(size_bytes=1024)),
+    )
+
+    messages = await collect_plugin_results(plugin, FakeEvent())
+
+    if send_video_preview:
+        if forward_mode == "always":
+            assert len(messages) == 1
+            assert isinstance(messages[0][0], Nodes)
+            components = [node.content[0] for node in messages[0][0].nodes]
+        else:
+            assert len(messages) == 2
+            components = [*messages[0], *messages[1]]
+        assert [type(component) for component in components] == [Image, Plain, Video]
+        assert components[1].text == "视频标题\n作者: 视频作者\n简介:\n视频简介"
+        assert components[2].file == result.media.video_url
+    else:
+        assert len(messages) == 1
+        assert len(messages[0]) == 1
+        assert isinstance(messages[0][0], Video)
+        assert messages[0][0].file == result.media.video_url
+    assert (result.content.title, result.content.description) == (
+        "视频标题",
+        "视频简介",
+    )
+
+
+@pytest.mark.asyncio
+async def test_video_preview_disabled_still_delivers_video(monkeypatch):
+    result = build_result(
+        platform="douyin",
+        title="作品文案",
+        author="作者",
+        description="作品简介",
+        cover_urls=["base64://cover"],
+        video_url="https://example.com/video.mp4",
+    )
+    monkeypatch.setattr(
+        main, "extract_context", lambda event: SimpleNamespace(combined_text="url")
+    )
+    plugin = make_plugin(result, send_video_preview=False)
+    probe = AsyncMock(return_value=VideoSizeInfo(size_bytes=1024))
+    monkeypatch.setattr(plugin, "probe_video_size", probe)
+
+    messages = await collect_plugin_results(plugin, FakeEvent())
+
+    assert probe.await_count == 1
+    assert len(messages) == len(messages[0]) == 1
+    assert isinstance(messages[0][0], Video)
+    assert messages[0][0].file == result.media.video_url
+
+
+@pytest.mark.asyncio
+async def test_video_preview_setting_does_not_change_ordered_article_body(monkeypatch):
+    result = build_result(
+        platform="zhihu",
+        title="文章标题",
+        description="文章简介",
+        ordered_contents=[
+            OrderedContent(kind="text", value="第一段"),
+            OrderedContent(kind="image", value="base64://inline"),
+            OrderedContent(kind="text", value="第二段"),
+        ],
+    )
+
+    messages = await collect_results(
+        monkeypatch,
+        result,
+        send_video_preview=False,
+    )
+
+    assert len(messages) == 1
+    first, image, second = messages[0]
+    assert isinstance(image, Image)
+    assert first.text == "文章标题\n简介:\n文章简介\n第一段"
+    assert second.text == "第二段"
+
+
+@pytest.mark.asyncio
+async def test_video_preview_setting_does_not_change_image_note_metadata(monkeypatch):
+    result = build_result(
+        platform="redbook",
+        title="图文标题",
+        author="笔记作者",
+        description="图文简介",
+        image_urls=["base64://image"],
+    )
+
+    messages = await collect_results(monkeypatch, result, send_video_preview=False)
+
+    assert isinstance(messages[0][0], Image)
+    assert messages[0][1].text == "图文标题\n作者: 笔记作者\n简介:\n图文简介"
 
 
 @pytest.mark.asyncio

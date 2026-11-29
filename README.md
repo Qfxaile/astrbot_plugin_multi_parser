@@ -143,6 +143,7 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 | --- | --- | --- |
 | `parse_mode` | `auto` | `auto` 自动展开，`tool` 允许 AI 按需读取分享 |
 | `platform_switches` | 十二个平台启用，Pixiv 关闭 | 分别控制各平台的解析器；Pixiv 需显式开启 |
+| `send_video_preview` | `true` | 可直发视频前是否先发送封面、标题、简介和作者等预览内容 |
 | `filter_output_links` | `false` | 替换解析结果中的网页链接，不修改用户原消息 |
 | `filtered_link_text` | `[详细内容请打开原链接查看]` | 链接过滤后的替换文案 |
 | `enable_conversation_history` | `false` | 是否将解析结果写入当前 AstrBot LLM 会话 |
@@ -159,6 +160,8 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 | `request_timeout_seconds` | `30` | 平台页面和接口请求超时，单位为秒 |
 | `image_download_concurrency` | `4` | 并发图片下载数，范围为 `1`～`16` |
 | `enable_parse_reaction` | `true` | OneBot v11 识别链接后添加表情回应 |
+
+插件 WebUI 的「发送方式 → 消息内容与回应」提供「发送视频预览」开关。关闭后，可直发的视频不再先发送封面、标题、简介和作者等预览内容，而是直接投递视频。视频无法直发时继续使用原有回退方式，图文和文章等非视频内容不受影响。AI 总结、会话记录和 AI 按需读取仍使用完整解析结果。
 
 开启图文会话记录后，新写入的用户消息包含原分享和按顺序排列的图片，助手消息保存解析文字。升级不会改写旧会话。若历史中的助手图片仍触发模型错误，可新建会话后重新分享。
 
