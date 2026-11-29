@@ -10,7 +10,7 @@
 
 - 在本仓库进行开发、修复、重构、代码审查、配置调整、测试维护、依赖变更、版本处理或项目文档维护时，Codex 必须主动调用 `$astrbot-multi-parser-development-guide`，无需等待用户显式点名。
 - 项目 Skill 位于 `.agents/skills/astrbot-multi-parser-development-guide/SKILL.md`；开始工作前完整读取，并按其流程检查当前代码事实、复用入口、验证范围和文档同步要求。
-- Skill 只补充执行流程，不得覆盖用户要求、上级指令或本文件中的项目事实；发生冲突时遵循优先级更高的规则。
+- Skill 只补充 AI 执行流程，不得覆盖用户要求、上级指令或本文件中的项目事实；项目事实文档的同步范围以本指南为准。即使 Skill 中存在相反的事实同步要求，也只有 AI 查找、实现、验证和交付流程变化时才更新 Skill。
 
 ## 项目概览
 
@@ -138,8 +138,8 @@ uv run ruff check .
 - 两者都记录稳定的项目事实、模块边界和实现约束
 
 **具体规则：**
-- 新增、删除或调整平台时，同步检查 `AGENTS.md`、`CLAUDE.md`、README、`_conf_schema.json`、`metadata.yaml` 的描述字段、CHANGELOG 和平台清单测试。只有 AI 查找、实现、验证和交付流程变化时才更新项目 Skill；平台清单等功能或项目事实变化本身不要求修改 Skill。
-- 模块职责、公共 API、目录结构、配置项、依赖或命令权限变化时，在同次变更中更新 `AGENTS.md` 和 `CLAUDE.md` 的对应项目事实。只有 AI 查找、实现、验证和交付流程变化时才更新项目 Skill；单纯的功能、配置项或其他项目事实变化不要求修改 Skill。
+- 新增、删除或调整平台时，同步检查 `AGENTS.md`、`CLAUDE.md`、README、`_conf_schema.json`、`metadata.yaml` 的描述字段、CHANGELOG 和平台清单测试。
+- 模块职责、公共 API、目录结构、配置项、依赖或命令权限变化时，在同次变更中更新 `AGENTS.md` 和 `CLAUDE.md` 的对应项目事实。功能、配置或其他项目事实变化不要求修改 Skill。
 - `AGENTS.md`/`CLAUDE.md` 记录稳定的项目事实、边界和索引；项目 Skill 记录 AI 的查找、实现、验证和交付流程，避免大段重复。
 - 普通功能开发可以更新 `metadata.yaml` 的描述和仓库地址；版本号按下方开发 PR 规则处理。README 版本徽章、Git 标签和 GitHub Release 只在正式发布流程中更新。
 
