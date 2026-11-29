@@ -1142,6 +1142,8 @@ async def test_video_api_requests_use_bilibili_cookie_and_quality(
     expected_id = video_id if id_key == "bvid" else video_id[2:]
     assert requests[1].url.params[id_key] == expected_id
     assert requests[1].url.params["qn"] == expected_quality
+    if expected_quality in {"80", "112"}:
+        assert requests[1].url.params["high_quality"] == "1"
     assert all(
         "SESSDATA=api-session" in request.headers["Cookie"] for request in requests
     )
@@ -1180,6 +1182,47 @@ async def test_default_bilibili_video_quality_works_without_cookies(monkeypatch)
     assert play_url == "https://video.example"
     assert requests[0].url.params["qn"] == "16"
     assert "cookie" not in requests[0].headers
+
+
+@pytest.mark.asyncio
+async def test_bilibili_retries_lower_quality_when_requested_quality_needs_login(
+    monkeypatch,
+):
+    requested_qualities = []
+    async_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        quality = request.url.params["qn"]
+        requested_qualities.append((quality, request.url.params.get("high_quality")))
+        if quality == "80":
+            return httpx.Response(
+                200,
+                json={"code": -101, "message": "账号未登录"},
+                request=request,
+            )
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {
+                    "quality": 64,
+                    "durl": [{"url": "https://video.example/720p.mp4"}],
+                },
+            },
+            request=request,
+        )
+
+    monkeypatch.setattr(
+        bilibili.httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    parser = bilibili.BilibiliParser({"bilibili_video_quality": "80"})
+
+    play_url = await parser._get_play_url("123", "BV1xx411c7mD")
+
+    assert play_url == "https://video.example/720p.mp4"
+    assert requested_qualities == [("80", "1"), ("64", None)]
 
 
 @pytest.mark.asyncio
