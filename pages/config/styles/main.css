@@ -222,6 +222,8 @@ h3 { font-size: 15px; }
 .input::placeholder { color: var(--muted); opacity: .75; }
 .credential-input { margin: 0; }
 .credential-textarea { min-height: 116px; padding-top: 10px; padding-bottom: 10px; resize: vertical; }
+.login-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.login-qr { display: block; width: min(240px, 100%); height: auto; margin: 16px auto 0; border-radius: 8px; background: #fff; }
 
 @media (max-width: 640px) {
   .platform-panel { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(70px, 30dvh, 200px) minmax(0, 1fr); }

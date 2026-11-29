@@ -12,7 +12,7 @@ const state = { snapshot: null, selected: "", busy: false, reloadRequired: false
 const status = document.querySelector("#status");
 const retry = document.querySelector("#retry");
 const tabs = [...document.querySelectorAll('[role="tab"]:not(:disabled)')];
-const renderPlatforms = createPlatformPanel(state, submit);
+const renderPlatforms = createPlatformPanel(state, submit, bridge, refreshSettings);
 const renderSettings = createSettingsPanels(state, submit);
 const renderAccess = createAccessPanel(state, submit, (instance) => bridge.apiPost("qq-groups", { instance }));
 
@@ -28,6 +28,15 @@ function applySnapshot(snapshot) {
     state.selected = snapshot.platforms[0]?.key || "";
   }
   document.querySelector("#scope").textContent = snapshot.scope;
+}
+
+async function refreshSettings() {
+  const settings = await bridge.apiGet("settings");
+  applySnapshot({
+    ...settings,
+    providers: state.snapshot.providers,
+    adapters: state.snapshot.adapters,
+  });
 }
 
 function activate(tab) {

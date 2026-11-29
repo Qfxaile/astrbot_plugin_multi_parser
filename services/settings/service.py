@@ -73,6 +73,7 @@ class PluginSettingsService:
                 {
                     "key": registration.key,
                     "name": registration.display_name,
+                    "supports_qr_login": registration.supports_login,
                     "enabled": settings.platform_enabled(
                         registration.key, registration.enabled_by_default
                     ),

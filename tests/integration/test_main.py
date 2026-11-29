@@ -235,18 +235,22 @@ def test_plugin_registers_web_settings_api_with_plugin_name_prefix():
     assert handler.__name__ == "_web_settings_api"
     assert methods == ["GET", "POST"]
     assert description
-    assert len(context.registered_web_apis) == 5
+    assert len(context.registered_web_apis) == 6
     assert context.registered_web_apis[1][0:3:2] == (
+        "/astrbot_plugin_multi_parser/platform-login",
+        ["POST"],
+    )
+    assert context.registered_web_apis[2][0:3:2] == (
         "/astrbot_plugin_multi_parser/qq-groups",
         ["POST"],
     )
-    assert [entry[0] for entry in context.registered_web_apis[2:]] == [
+    assert [entry[0] for entry in context.registered_web_apis[3:]] == [
         "/astrbot_plugin_multi_parser/dashboard",
         "/astrbot_plugin_multi_parser/logs",
         "/astrbot_plugin_multi_parser/about",
     ]
-    assert context.registered_web_apis[2][2] == ["GET", "POST"]
-    assert context.registered_web_apis[3][2] == ["POST"]
+    assert context.registered_web_apis[3][2] == ["GET", "POST"]
+    assert context.registered_web_apis[4][2] == ["POST"]
 
 
 async def test_web_observability_apis_return_plugin_metrics_and_release_metadata(

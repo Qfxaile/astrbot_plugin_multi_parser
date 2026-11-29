@@ -358,6 +358,7 @@ async def test_snapshot_returns_plaintext_cookies_and_partial_update_preserves_o
     await service.load()
     snapshot = service.snapshot()
     bilibili = next(item for item in snapshot["platforms"] if item["key"] == "bilibili")
+    assert bilibili["supports_qr_login"] is True
     assert bilibili["cookie"] == {
         "supported": True,
         "value": "SESSDATA=secret",
@@ -367,6 +368,12 @@ async def test_snapshot_returns_plaintext_cookies_and_partial_update_preserves_o
             "parse_type_controls_ready"
         ]
         is True
+    )
+    assert (
+        next(item for item in snapshot["platforms"] if item["key"] == "github")[
+            "supports_qr_login"
+        ]
+        is False
     )
     assert (
         next(item for item in snapshot["platforms"] if item["key"] == "douyin")[
