@@ -1,11 +1,12 @@
 #logs-content { display: flex; height: 100%; flex-direction: column; gap: 12px; }
 .logs-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; }
+.logs-header-actions { display: flex; flex: none; gap: 6px; }
 .logs-view { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 12px; }
 .logs-toolbar, .logs-frame { margin: 0; }
 .logs-toolbar { padding: 12px; }
 .logs-filters {
   display: grid;
-  grid-template-columns: minmax(300px, 1.8fr) minmax(180px, 2fr) repeat(3, minmax(112px, 1fr));
+  grid-template-columns: minmax(300px, 1.8fr) minmax(180px, 2fr) repeat(4, minmax(112px, 1fr));
   align-items: end;
   gap: 10px;
 }
@@ -54,10 +55,10 @@
   white-space: nowrap;
 }
 .runtime-log-table th:nth-child(1) { width: 114px; }
-.runtime-log-table th:nth-child(2) { width: 22%; }
-.runtime-log-table th:nth-child(3) { width: 13%; }
-.runtime-log-table th:nth-child(5) { width: 14%; }
-.runtime-log-table th:nth-child(6) { width: 98px; }
+.runtime-log-table th:nth-child(2) { width: 17%; }
+.runtime-log-table th:nth-child(3), .runtime-log-table th:nth-child(4), .runtime-log-table th:nth-child(5) { width: 12%; }
+.runtime-log-table th:nth-child(6) { width: 18%; }
+.runtime-log-table th:nth-child(8) { width: 88px; }
 .runtime-log-table th:last-child { width: 62px; }
 .runtime-log-table th:last-child, .logs-cell-detail { text-align: center; }
 .runtime-log-table tbody tr:last-child td { border-bottom: 0; }
@@ -109,7 +110,7 @@
   .logs-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(54px, 24%) 32px;
-    grid-template-areas: "source status detail" "time platform detail" "link duration duration";
+    grid-template-areas: "source status detail" "time platform content-type" "sender link duration";
     align-items: center;
     gap: 4px 8px;
     padding: 10px 12px;
@@ -120,7 +121,9 @@
   .logs-cell-time { grid-area: time; }
   .logs-cell-time time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
   .logs-cell-source { grid-area: source; }
+  .logs-cell-sender { grid-area: sender; }
   .logs-cell-platform { grid-area: platform; }
+  .logs-cell-content-type { grid-area: content-type; }
   .logs-cell-link { grid-area: link; }
   .logs-cell-status { grid-area: status; }
   .logs-cell-duration { grid-area: duration; text-align: right; }

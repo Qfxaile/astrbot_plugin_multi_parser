@@ -82,6 +82,12 @@ class MultiParserPlugin(Star):
                 "读取插件解析运行日志",
             )
             context.register_web_api(
+                f"/{PLUGIN_NAME}/logs/export",
+                self._web_logs_export_api,
+                ["POST"],
+                "导出插件解析运行日志",
+            )
+            context.register_web_api(
                 f"/{PLUGIN_NAME}/about",
                 self._web_about_api,
                 ["GET"],
@@ -115,6 +121,9 @@ class MultiParserPlugin(Star):
         source="",
         umo="",
         group_id="",
+        sender_id="",
+        sender_name="",
+        content_type="",
         links="",
         result="",
         error_reason="",
@@ -128,6 +137,9 @@ class MultiParserPlugin(Star):
             source=source,
             umo=umo,
             group_id=group_id,
+            sender_id=sender_id,
+            sender_name=sender_name,
+            content_type=content_type,
             links=links,
             result=result,
             error_reason=error_reason,
@@ -424,6 +436,23 @@ class MultiParserPlugin(Star):
             )
         return web.json_response(
             {"status": "ok", "data": data}, headers={"Cache-Control": "no-store"}
+        )
+
+    async def _web_logs_export_api(self):
+        """导出当前筛选条件匹配的全部插件解析日志。"""
+        payload = await web.request.json()
+        try:
+            csv_text = await self._services.observability.export_logs(
+                payload if isinstance(payload, dict) else None
+            )
+        except Exception:
+            logger.exception("导出插件 SQLite 解析日志失败")
+            return web.error_response(
+                "插件解析日志导出失败，请检查 AstrBot 服务日志。", status_code=500
+            )
+        return web.json_response(
+            {"status": "ok", "data": {"csv": csv_text}},
+            headers={"Cache-Control": "no-store"},
         )
 
     async def _web_about_api(self):

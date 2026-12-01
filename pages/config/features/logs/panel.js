@@ -20,7 +20,11 @@ function mountLogs(root, bridge) {
   const header = element("header", { class: "logs-header" });
   const refresh = logButton("refresh-cw", "刷新日志");
   refresh.addEventListener("click", () => requestPage(1));
-  header.append(element("h2", {}, "插件日志"), refresh);
+  const exportButton = logButton("download", "导出当前筛选结果");
+  exportButton.addEventListener("click", exportLogs);
+  const actions = element("div", { class: "logs-header-actions" });
+  actions.append(exportButton, refresh);
+  header.append(element("h2", {}, "插件日志"), actions);
   const view = element("div", { class: "logs-view" });
   const { dialog, show } = createLogDetails(platformName);
   const { toolbar, count, setOptions } = createLogFilters(platformName, filterValues, changeFilters);
@@ -28,7 +32,7 @@ function mountLogs(root, bridge) {
   const scroll = element("div", { class: "logs-table-scroll", tabindex: "0", role: "region", "aria-label": "解析日志表格" });
   const table = element("table", { class: "runtime-log-table", "aria-label": "解析日志" });
   const headings = element("tr");
-  const columns = ["时间", "来源会话", "解析平台", "解析链接", "结果", "耗时", "详情"];
+  const columns = ["时间", "来源会话", "发送人", "解析平台", "内容类型", "解析链接", "结果", "耗时", "详情"];
   for (const name of columns) headings.append(element("th", { scope: "col" }, name));
   const thead = element("thead");
   thead.append(headings);
@@ -83,6 +87,25 @@ function mountLogs(root, bridge) {
         refresh.disabled = false;
         frame.removeAttribute("aria-busy");
       }
+    }
+  }
+
+  async function exportLogs() {
+    exportButton.disabled = true;
+    count.textContent = "正在导出筛选结果…";
+    try {
+      const data = await bridge.apiPost("logs/export", { ...filterValues });
+      if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
+      const blob = new Blob([data.csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = element("a", { href: url, download: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv` });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      count.textContent = "日志已导出";
+    } catch (error) {
+      count.textContent = error?.message || "日志导出失败，请重试。";
+    } finally {
+      exportButton.disabled = false;
     }
   }
 

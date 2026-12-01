@@ -1,6 +1,8 @@
 """持久化插件解析日志、每日统计和 AI Token 用量。"""
 
 import asyncio
+import csv
+import io
 import json
 import os
 import re
@@ -60,6 +62,9 @@ class PluginObservability:
         source: str = "",
         umo: str = "",
         group_id: str = "",
+        sender_id: str = "",
+        sender_name: str = "",
+        content_type: str = "",
         links: str = "",
         result: str = "",
         error_reason: str = "",
@@ -80,8 +85,9 @@ class PluginObservability:
                 connection.execute(
                     """INSERT INTO parse_logs
                     (created_at, day, platform, status, duration_ms, error_type,
-                     source, links_json, result, error_reason, umo, group_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                     source, links_json, result, error_reason, umo, group_id,
+                     sender_id, sender_name, content_type)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         now.isoformat(timespec="seconds"),
                         now.date().isoformat(),
@@ -95,6 +101,9 @@ class PluginObservability:
                         _safe_text(error_reason, 240),
                         _safe_text(umo, 1024),
                         _safe_text(group_id, 256),
+                        _safe_text(sender_id, 256),
+                        _safe_text(sender_name, 200),
+                        _safe_text(content_type, 100),
                     ),
                 )
                 _increment_daily(connection, now.date(), metrics)
@@ -193,24 +202,7 @@ class PluginObservability:
         filters = filters or {}
         page = filters.get("page", 1)
         page = max(1, page) if type(page) is int else 1
-        conditions, params = [], []
-        for key, operator in (("start", ">="), ("end", "<=")):
-            value = filters.get(key)
-            if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-                conditions.append(f"day {operator} ?")
-                params.append(value)
-        for key in ("source", "platform", "status"):
-            value = filters.get(key)
-            if isinstance(value, str) and value:
-                conditions.append(f"{key} = ?")
-                params.append(value[:100])
-        if isinstance(query := filters.get("query"), str) and (query := query.strip()):
-            conditions.append(
-                "(instr(lower(umo), ?) OR instr(lower(group_id), ?) OR "
-                "instr(lower(links_json), ?) OR instr(lower(error_reason), ?) OR "
-                "instr(lower(error_type), ?))"
-            )
-            params.extend([query[:512].lower()] * 5)
+        conditions, params = _log_conditions(filters)
         where = "WHERE " + " AND ".join(conditions) if conditions else ""
 
         def read(connection: sqlite3.Connection) -> dict[str, object]:
@@ -230,7 +222,8 @@ class PluginObservability:
             )
             rows = connection.execute(
                 f"""SELECT created_at, platform, status, duration_ms, error_type,
-                source, links_json, result, error_reason, umo, group_id FROM parse_logs
+                source, links_json, result, error_reason, umo, group_id, sender_id,
+                sender_name, content_type FROM parse_logs
                 {where} ORDER BY julianday(created_at) DESC, id DESC LIMIT ? OFFSET ?""",
                 (*params, _LOG_PAGE_SIZE, (current - 1) * _LOG_PAGE_SIZE),
             ).fetchall()
@@ -248,7 +241,64 @@ class PluginObservability:
                 "counts": totals,
                 "sources": _log_options(connection, "source"),
                 "platforms": _log_options(connection, "platform"),
+                "content_types": _log_options(connection, "content_type"),
             }
+
+        return await self._query(read)
+
+    async def export_logs(self, filters: dict[str, object] | None = None) -> str:
+        """导出符合筛选条件的全部日志为 UTF-8 CSV。"""
+        conditions, params = _log_conditions(filters or {})
+        where = "WHERE " + " AND ".join(conditions) if conditions else ""
+
+        def read(connection: sqlite3.Connection) -> str:
+            rows = connection.execute(
+                f"""SELECT created_at, source, umo, group_id, sender_id, sender_name, platform,
+                content_type,
+                links_json, status, result, duration_ms, error_type, error_reason
+                FROM parse_logs {where}
+                ORDER BY julianday(created_at) DESC, id DESC""",
+                params,
+            ).fetchall()
+            output = io.StringIO(newline="")
+            writer = csv.writer(output)
+            writer.writerow(
+                (
+                    "时间",
+                    "来源会话",
+                    "UMO",
+                    "群 ID",
+                    "发送人标识",
+                    "发送人",
+                    "解析平台",
+                    "内容类型",
+                    "解析链接",
+                    "状态",
+                    "结果",
+                    "耗时毫秒",
+                    "错误类型",
+                    "错误原因",
+                )
+            )
+            for row in rows:
+                values = (
+                    row["created_at"],
+                    row["source"],
+                    row["umo"],
+                    row["group_id"],
+                    row["sender_id"],
+                    row["sender_name"],
+                    row["platform"],
+                    row["content_type"],
+                    "\n".join(json.loads(row["links_json"])),
+                    row["status"],
+                    row["result"],
+                    row["duration_ms"],
+                    row["error_type"],
+                    row["error_reason"],
+                )
+                writer.writerow(tuple(_csv_safe(value) for value in values))
+            return "\ufeff" + output.getvalue()
 
         return await self._query(read)
 
@@ -357,7 +407,13 @@ class PluginObservability:
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(parse_logs)")
             }
-            for column in ("umo", "group_id"):
+            for column in (
+                "umo",
+                "group_id",
+                "sender_id",
+                "sender_name",
+                "content_type",
+            ):
                 if column not in columns:
                     connection.execute(
                         f"ALTER TABLE parse_logs ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
@@ -381,6 +437,30 @@ def _log_row(row: sqlite3.Row) -> dict[str, object]:
     entry["time"] = entry.pop("created_at")
     entry["links"] = json.loads(entry.pop("links_json"))
     return entry
+
+
+def _log_conditions(filters: dict[str, object]) -> tuple[list[str], list[object]]:
+    conditions, params = [], []
+    for key, operator in (("start", ">="), ("end", "<=")):
+        value = filters.get(key)
+        if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            conditions.append(f"day {operator} ?")
+            params.append(value)
+    for key in ("source", "platform", "status", "content_type"):
+        value = filters.get(key)
+        if isinstance(value, str) and value:
+            conditions.append(f"{key} = ?")
+            params.append(value[:100])
+    if isinstance(query := filters.get("query"), str) and (query := query.strip()):
+        conditions.append(
+            "(instr(lower(umo), ?) OR instr(lower(group_id), ?) OR "
+            "instr(lower(sender_id), ?) OR instr(lower(sender_name), ?) OR "
+            "instr(lower(content_type), ?) OR "
+            "instr(lower(links_json), ?) OR "
+            "instr(lower(error_reason), ?) OR instr(lower(error_type), ?))"
+        )
+        params.extend([query[:512].lower()] * 8)
+    return conditions, params
 
 
 def _log_options(connection: sqlite3.Connection, column: str) -> list[str]:
@@ -415,6 +495,13 @@ def _safe_text(value: str, limit: int) -> str:
     value = _URL_PATTERN.sub("[链接]", str(value or ""))
     value = _SENSITIVE_VALUE.sub("[凭据已隐藏]", value)
     return " ".join(value.split())[:limit]
+
+
+def _csv_safe(value: object) -> object:
+    """避免文本字段被电子表格作为公式执行。"""
+    if isinstance(value, str) and value.lstrip(" \t\r\n")[:1] in {"=", "+", "-", "@"}:
+        return f"'{value}"
+    return value
 
 
 def _safe_links(value: str) -> list[str]:

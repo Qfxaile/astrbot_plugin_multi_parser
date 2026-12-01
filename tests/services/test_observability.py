@@ -1,4 +1,6 @@
 import asyncio
+import csv
+import io
 import os
 import sqlite3
 from datetime import datetime
@@ -52,8 +54,11 @@ async def test_parse_metrics_and_logs_are_sanitized_and_survive_recreation(tmp_p
         source="aiocqhttp · 群聊",
         umo="bot:GroupMessage:123_456",
         group_id="456",
+        sender_id="789",
         links="https://example.com/post?token=secret&foo=bar",
         result="解析成功",
+        sender_name="群名片",
+        content_type="文章",
     )
     service.record_parse("wechat", "skipped", 3)
     service.record_parse(
@@ -75,12 +80,48 @@ async def test_parse_metrics_and_logs_are_sanitized_and_survive_recreation(tmp_p
     assert success["source"] == "aiocqhttp · 群聊"
     assert success["umo"] == "bot:GroupMessage:123_456"
     assert success["group_id"] == "456"
+    assert success["sender_id"] == "789"
+    assert success["sender_name"] == "群名片"
+    assert success["content_type"] == "文章"
     assert success["links"] == [
         "https://example.com/post?token=%5B%E5%B7%B2%E9%9A%90%E8%97%8F%5D&foo=%5B%E5%B7%B2%E9%9A%90%E8%97%8F%5D"
     ]
     assert success["result"] == "解析成功"
     assert "secret" not in str(success)
-    assert not {"message", "sender_id", "cookie"} & success.keys()
+    assert not {"message", "cookie"} & success.keys()
+
+
+async def test_log_export_includes_all_filtered_rows_and_sanitized_fields(tmp_path):
+    service = PluginObservability(tmp_path / "observability.sqlite3")
+    for index in range(53):
+        service.record_parse(
+            "douyin",
+            "success",
+            index,
+            source="qq · 群聊",
+            sender_id="789",
+            sender_name='=HYPERLINK("https://example.com")',
+            content_type="视频",
+            links=f"https://example.com/{index}?token=private",
+        )
+    service.record_parse("bilibili", "failure", 1, content_type="文章")
+    await service.flush()
+
+    filtered = await service.export_logs(
+        {"platform": "douyin", "content_type": "视频", "page": 1}
+    )
+    rows = list(csv.reader(io.StringIO(filtered.removeprefix("\ufeff"))))
+
+    assert len(rows) == 54
+    assert rows[0][4:8] == ["发送人标识", "发送人", "解析平台", "内容类型"]
+    assert rows[1][5] == '\'=HYPERLINK("[链接]")'
+    assert rows[1][7] == "视频"
+    assert "private" not in filtered
+    assert (await service.logs({"content_type": "文章"}))["content_types"] == [
+        "文章",
+        "视频",
+    ]
+    assert (await service.logs({"query": "789"}))["matched"] == 53
 
 
 async def test_existing_log_database_keeps_rows_when_adding_session_fields(tmp_path):
@@ -110,6 +151,7 @@ async def test_existing_log_database_keeps_rows_when_adding_session_fields(tmp_p
     assert new["group_id"] == ""
     assert old["source"] == "aiocqhttp · 群聊"
     assert old["umo"] == old["group_id"] == ""
+    assert old["sender_id"] == old["sender_name"] == old["content_type"] == ""
 
 
 async def test_links_remove_credentials_fragments_and_sensitive_query_values(tmp_path):
