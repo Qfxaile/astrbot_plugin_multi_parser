@@ -166,9 +166,10 @@ class AuthenticationService:
 
         try:
             challenge = await provider.create_qr_challenge()
-        except Exception:
-            if await self._sessions.is_current(platform_name, attempt):
+        except BaseException:
+            try:
                 await provider.close()
+            finally:
                 await self._sessions.remove(platform_name, attempt)
             raise
 
@@ -239,9 +240,8 @@ class AuthenticationService:
                     state.update(status="cancelled", message="登录已取消。")
                     return
                 user = await self._get_current_user(provider, result.cookie_header)
-                if attempt.cancel_event.is_set() or not await self._sessions.is_current(
-                    platform_name, attempt
-                ):
+                is_current = await self._sessions.is_current(platform_name, attempt)
+                if attempt.cancel_event.is_set() or not is_current:
                     state.update(status="cancelled", message="登录已取消。")
                     return
                 self._save_cookie(provider.cookie_config_key, result.cookie_header)

@@ -230,6 +230,64 @@ async def test_web_login_does_not_start_polling_after_service_close_during_qr_cr
 
 
 @pytest.mark.asyncio
+async def test_web_login_request_cancellation_cleans_up_provider_and_session():
+    creation_started = asyncio.Event()
+
+    class DelayedProvider(FakeLoginProvider):
+        async def create_qr_challenge(self):
+            creation_started.set()
+            await asyncio.Event().wait()
+
+    provider = DelayedProvider([])
+    service = AuthenticationService({}, provider_factories={"B站": lambda: provider})
+    starting = asyncio.create_task(service.start_web_login("B站"))
+    await creation_started.wait()
+
+    starting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await starting
+
+    assert provider.closed is True
+    assert await service._sessions.active_platforms() == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_web_login_cancellation_while_rechecking_session_does_not_save_cookie():
+    current_check_started = asyncio.Event()
+    finish_current_check = asyncio.Event()
+    config = SavingConfig(cookies={"bilibili_cookies": "SESSDATA=previous-secret"})
+    provider = FakeLoginProvider(
+        [LoginPollResult(LoginPollState.SUCCESS, "SESSDATA=new-secret")]
+    )
+    service = AuthenticationService(
+        config, provider_factories={"B站": lambda: provider}
+    )
+    original_is_current = service._sessions.is_current
+    calls = 0
+
+    async def delayed_is_current(platform_name, attempt):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            current_check_started.set()
+            await finish_current_check.wait()
+        return await original_is_current(platform_name, attempt)
+
+    service._sessions.is_current = delayed_is_current
+    await service.start_web_login("B站")
+    await current_check_started.wait()
+
+    cancelled = await service.cancel_web_login("B站")
+    finish_current_check.set()
+    task = service._web_login_tasks["B站"]
+    await task
+
+    assert cancelled["status"] == "cancelled"
+    assert config["cookies"]["bilibili_cookies"] == "SESSDATA=previous-secret"
+    assert config.save_calls == 0
+
+
+@pytest.mark.asyncio
 async def test_logout_during_user_lookup_prevents_login_success_and_cookie_restore():
     lookup_started = asyncio.Event()
     finish_lookup = asyncio.Event()
