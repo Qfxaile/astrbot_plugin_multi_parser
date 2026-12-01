@@ -221,12 +221,38 @@ async def test_web_login_cancellation_releases_platform_session():
     cancelled = await service.cancel_web_login("B站")
 
     assert cancelled["status"] == "cancelled"
-    for _ in range(20):
-        if provider.closed:
-            break
-        await asyncio.sleep(0)
     assert provider.closed is True
     assert await service._sessions.active_platforms() == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_web_login_cancel_interrupts_inflight_provider_poll_immediately():
+    poll_started = asyncio.Event()
+    providers = []
+
+    class BlockingProvider(FakeLoginProvider):
+        async def poll_qr_status(self, session_key):
+            poll_started.set()
+            await asyncio.Event().wait()
+
+    def create_provider():
+        provider = BlockingProvider([])
+        providers.append(provider)
+        return provider
+
+    service = AuthenticationService({}, provider_factories={"B站": create_provider})
+    await service.start_web_login("B站")
+    await poll_started.wait()
+
+    cancelled = await service.cancel_web_login("B站")
+
+    assert cancelled["status"] == "cancelled"
+    assert providers[0].closed is True
+    assert await service._sessions.active_platforms() == frozenset()
+
+    restarted = await service.start_web_login("B站")
+    assert restarted["status"] == "waiting"
+    await service.cancel_web_login("B站")
 
 
 @pytest.mark.asyncio
@@ -304,7 +330,6 @@ async def test_web_login_cancellation_during_session_recheck_cleans_up_provider(
 @pytest.mark.asyncio
 async def test_web_login_cancellation_while_rechecking_session_does_not_save_cookie():
     current_check_started = asyncio.Event()
-    finish_current_check = asyncio.Event()
     config = SavingConfig(cookies={"bilibili_cookies": "SESSDATA=previous-secret"})
     provider = FakeLoginProvider(
         [LoginPollResult(LoginPollState.SUCCESS, "SESSDATA=new-secret")]
@@ -320,19 +345,18 @@ async def test_web_login_cancellation_while_rechecking_session_does_not_save_coo
         calls += 1
         if calls == 2:
             current_check_started.set()
-            await finish_current_check.wait()
+            await asyncio.Event().wait()
         return await original_is_current(platform_name, attempt)
 
     service._sessions.is_current = delayed_is_current
     await service.start_web_login("B站")
     await current_check_started.wait()
+    task = service._web_login_tasks["B站"]
 
     cancelled = await service.cancel_web_login("B站")
-    finish_current_check.set()
-    task = service._web_login_tasks["B站"]
-    await task
 
     assert cancelled["status"] == "cancelled"
+    assert task.cancelled()
     assert config["cookies"]["bilibili_cookies"] == "SESSDATA=previous-secret"
     assert config.save_calls == 0
 

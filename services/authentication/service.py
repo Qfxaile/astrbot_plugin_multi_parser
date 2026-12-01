@@ -219,9 +219,22 @@ class AuthenticationService:
         state = self._web_login_states.get(platform_name)
         if state is None or state["status"] not in {"waiting", "scanned"}:
             return self.web_login_status(platform_name)
-        await self._sessions.cancel_platform(platform_name)
+        attempt = await self._sessions.cancel_platform(platform_name)
+        if state["status"] not in {"waiting", "scanned"}:
+            return self.web_login_status(platform_name)
         state.pop("qr", None)
         state.update(status="cancelled", message="登录已取消。")
+        task = self._web_login_tasks.get(platform_name)
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if attempt is not None and await self._sessions.is_current(
+            platform_name, attempt
+        ):
+            try:
+                await attempt.provider.close()
+            finally:
+                await self._sessions.remove(platform_name, attempt)
         return dict(state)
 
     async def _finish_web_login(
