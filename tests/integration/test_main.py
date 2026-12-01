@@ -235,7 +235,7 @@ def test_plugin_registers_web_settings_api_with_plugin_name_prefix():
     assert handler.__name__ == "_web_settings_api"
     assert methods == ["GET", "POST"]
     assert description
-    assert len(context.registered_web_apis) == 6
+    assert len(context.registered_web_apis) == 7
     assert context.registered_web_apis[1][0:3:2] == (
         "/astrbot_plugin_multi_parser/platform-login",
         ["POST"],
@@ -247,6 +247,7 @@ def test_plugin_registers_web_settings_api_with_plugin_name_prefix():
     assert [entry[0] for entry in context.registered_web_apis[3:]] == [
         "/astrbot_plugin_multi_parser/dashboard",
         "/astrbot_plugin_multi_parser/logs",
+        "/astrbot_plugin_multi_parser/logs/export",
         "/astrbot_plugin_multi_parser/about",
     ]
     assert context.registered_web_apis[3][2] == ["GET", "POST"]
@@ -346,7 +347,11 @@ async def test_auto_parse_logs_identify_the_group_and_exact_astrbot_session(
     monkeypatch,
 ):
     plugin = make_plugin(build_result(platform="test", title="解析结果"))
-    event = FakeEvent(platform_id="bot-a", raw_message={"group_id": "456"})
+    event = FakeEvent(
+        sender_name="消息发送人",
+        platform_id="bot-a",
+        raw_message={"group_id": "456"},
+    )
     event.private = False
     event.unified_msg_origin = "bot-a:GroupMessage:123_456"
     event.message_str = "https://example.com/post 不保存这段正文"
@@ -368,8 +373,29 @@ async def test_auto_parse_logs_identify_the_group_and_exact_astrbot_session(
     assert row["source"] == "aiocqhttp · 群聊"
     assert row["group_id"] == "456"
     assert row["umo"] == "bot-a:GroupMessage:123_456"
+    assert row["sender_id"] == "123"
+    assert row["sender_name"] == "消息发送人"
+    assert row["content_type"] == "文章"
     assert row["links"] == ["https://example.com/post"]
     assert "不保存这段正文" not in str(row)
+
+
+async def test_web_logs_export_api_returns_csv_without_caching(monkeypatch):
+    plugin = MultiParserPlugin(None, {})
+    monkeypatch.setattr(
+        main.web,
+        "request",
+        SimpleNamespace(json=AsyncMock(return_value={"status": "success"})),
+    )
+    plugin._services.observability.export_logs = AsyncMock(return_value="\ufeff时间\n")
+
+    response = await plugin._web_logs_export_api()
+
+    assert response.headers["cache-control"] == "no-store"
+    assert json.loads(response.body)["data"]["csv"].startswith("\ufeff")
+    plugin._services.observability.export_logs.assert_awaited_once_with(
+        {"status": "success"}
+    )
 
 
 async def test_auto_parse_does_not_wait_for_observability_writes(monkeypatch):
