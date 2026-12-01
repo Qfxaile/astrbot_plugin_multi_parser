@@ -252,6 +252,30 @@ async def test_web_login_request_cancellation_cleans_up_provider_and_session():
 
 
 @pytest.mark.asyncio
+async def test_web_login_cancellation_during_session_recheck_cleans_up_provider():
+    current_check_started = asyncio.Event()
+    provider = FakeLoginProvider([])
+    service = AuthenticationService({}, provider_factories={"B站": lambda: provider})
+    original_is_current = service._sessions.is_current
+
+    async def delayed_is_current(platform_name, attempt):
+        current_check_started.set()
+        await asyncio.Event().wait()
+        return await original_is_current(platform_name, attempt)
+
+    service._sessions.is_current = delayed_is_current
+    starting = asyncio.create_task(service.start_web_login("B站"))
+    await current_check_started.wait()
+
+    starting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await starting
+
+    assert provider.closed is True
+    assert await service._sessions.active_platforms() == frozenset()
+
+
+@pytest.mark.asyncio
 async def test_web_login_cancellation_while_rechecking_session_does_not_save_cookie():
     current_check_started = asyncio.Event()
     finish_current_check = asyncio.Event()

@@ -164,39 +164,39 @@ class AuthenticationService:
                 f"{platform_name}已有登录流程正在进行，请先取消或等待结束。"
             )
 
+        handed_off = False
         try:
             challenge = await provider.create_qr_challenge()
-        except BaseException:
-            try:
-                await provider.close()
-            finally:
-                await self._sessions.remove(platform_name, attempt)
-            raise
+            is_current = await self._sessions.is_current(platform_name, attempt)
+            if not is_current:
+                raise ValueError("登录会话已结束，请重新发起登录。")
+            if attempt.cancel_event.is_set():
+                state = {
+                    "platform": platform_name,
+                    "status": "cancelled",
+                    "message": "登录已取消。",
+                }
+                self._web_login_states[platform_name] = state
+                return dict(state)
 
-        if not await self._sessions.is_current(platform_name, attempt):
-            raise ValueError("登录会话已结束，请重新发起登录。")
-        if attempt.cancel_event.is_set():
-            await provider.close()
-            await self._sessions.remove(platform_name, attempt)
             state = {
                 "platform": platform_name,
-                "status": "cancelled",
-                "message": "登录已取消。",
+                "status": "waiting",
+                "message": "请使用对应平台客户端扫描二维码并确认登录。",
+                "qr": f"data:image/png;base64,{b64encode(challenge.image_bytes).decode('ascii')}",
             }
             self._web_login_states[platform_name] = state
+            self._web_login_tasks[platform_name] = asyncio.create_task(
+                self._finish_web_login(platform_name, provider, challenge, attempt)
+            )
+            handed_off = True
             return dict(state)
-
-        state = {
-            "platform": platform_name,
-            "status": "waiting",
-            "message": "请使用对应平台客户端扫描二维码并确认登录。",
-            "qr": f"data:image/png;base64,{b64encode(challenge.image_bytes).decode('ascii')}",
-        }
-        self._web_login_states[platform_name] = state
-        self._web_login_tasks[platform_name] = asyncio.create_task(
-            self._finish_web_login(platform_name, provider, challenge, attempt)
-        )
-        return dict(state)
+        finally:
+            if not handed_off:
+                try:
+                    await provider.close()
+                finally:
+                    await self._sessions.remove(platform_name, attempt)
 
     def web_login_status(self, platform_name: str) -> dict[str, str]:
         """返回平台配置页当前扫码会话的展示状态。"""

@@ -181,10 +181,12 @@ export function createPlatformPanel(state, submit, bridge, refreshSettings) {
           action: "status",
           platform: platform.name,
         });
+        if (loginPolls.get(platform.key) !== poll) return;
         loginStates.set(platform.key, response);
         if (!["waiting", "scanned"].includes(response.status)) {
           stopLoginPolling(platform.key);
           if (response.status === "success") {
+            drafts.delete(`cookie:${platform.key}`);
             try {
               await refreshSettings();
             } catch {
@@ -194,6 +196,7 @@ export function createPlatformPanel(state, submit, bridge, refreshSettings) {
         }
         render();
       } catch {
+        if (loginPolls.get(platform.key) !== poll) return;
         loginStates.set(platform.key, {
           status: "error",
           message: "读取扫码登录状态失败，请重新打开平台配置。",
@@ -202,12 +205,13 @@ export function createPlatformPanel(state, submit, bridge, refreshSettings) {
         render();
       }
     }, 1500);
-    loginPolls.set(platform.key, timer);
+    const poll = { timer };
+    loginPolls.set(platform.key, poll);
   }
 
   function stopLoginPolling(platformKey) {
-    const timer = loginPolls.get(platformKey);
-    if (timer !== undefined) window.clearInterval(timer);
+    const poll = loginPolls.get(platformKey);
+    if (poll !== undefined) window.clearInterval(poll.timer);
     loginPolls.delete(platformKey);
   }
 
