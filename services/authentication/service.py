@@ -183,7 +183,10 @@ class AuthenticationService:
                 "platform": platform_name,
                 "status": "waiting",
                 "message": "请使用对应平台客户端扫描二维码并确认登录。",
-                "qr": f"data:image/png;base64,{b64encode(challenge.image_bytes).decode('ascii')}",
+                "qr": (
+                    f"data:{challenge.image_mime_type};base64,"
+                    f"{b64encode(challenge.image_bytes).decode('ascii')}"
+                ),
             }
             self._web_login_states[platform_name] = state
             self._web_login_tasks[platform_name] = asyncio.create_task(
@@ -198,14 +201,18 @@ class AuthenticationService:
                 finally:
                     await self._sessions.remove(platform_name, attempt)
 
-    def web_login_status(self, platform_name: str) -> dict[str, str]:
+    def web_login_status(
+        self, platform_name: str, *, include_qr: bool = False
+    ) -> dict[str, str]:
         """返回平台配置页当前扫码会话的展示状态。"""
-        return dict(
-            self._web_login_states.get(
-                platform_name,
-                {"platform": platform_name, "status": "idle", "message": ""},
-            )
+        state = self._web_login_states.get(
+            platform_name,
+            {"platform": platform_name, "status": "idle", "message": ""},
         )
+        response = dict(state)
+        if not include_qr:
+            response.pop("qr", None)
+        return response
 
     async def cancel_web_login(self, platform_name: str) -> dict[str, str]:
         """取消平台配置页发起的扫码会话。"""

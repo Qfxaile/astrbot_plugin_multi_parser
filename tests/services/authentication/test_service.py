@@ -168,6 +168,8 @@ async def test_web_login_returns_qr_then_saves_cookie_and_hides_session_key():
 
     assert started["status"] == "waiting"
     assert started["qr"] == "data:image/png;base64,cG5nLWRhdGE="
+    assert "qr" not in service.web_login_status("B站")
+    assert service.web_login_status("B站", include_qr=True)["qr"] == started["qr"]
     assert "secret-key" not in str(started)
     for _ in range(20):
         status = service.web_login_status("B站")
@@ -180,6 +182,30 @@ async def test_web_login_returns_qr_then_saves_cookie_and_hides_session_key():
     assert "qr" not in status
     assert config["cookies"]["bilibili_cookies"].startswith("SESSDATA=")
     assert provider.closed is True
+
+
+@pytest.mark.asyncio
+async def test_web_login_uses_jpeg_mime_type_for_qr_data_url():
+    class JpegProvider(FakeLoginProvider):
+        async def create_qr_challenge(self):
+            challenge = await super().create_qr_challenge()
+            return QRLoginChallenge(
+                challenge.session_key,
+                b"\xff\xd8\xffjpeg-data",
+                challenge.expires_in_seconds,
+            )
+
+        async def poll_qr_status(self, session_key):
+            return LoginPollResult(LoginPollState.WAITING)
+
+    provider = JpegProvider([])
+    service = AuthenticationService({}, provider_factories={"B站": lambda: provider})
+
+    started = await service.start_web_login("B站")
+
+    assert started["qr"].startswith("data:image/jpeg;base64,")
+    await service.cancel_web_login("B站")
+    await service.close()
 
 
 @pytest.mark.asyncio

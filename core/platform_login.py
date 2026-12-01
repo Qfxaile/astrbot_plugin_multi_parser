@@ -41,6 +41,15 @@ class QRLoginChallenge:
     image_bytes: bytes
     expires_in_seconds: int
 
+    @property
+    def image_mime_type(self) -> str:
+        """根据受信任 Provider 校验过的图片签名返回二维码 MIME 类型。"""
+        if self.image_bytes.startswith(b"\xff\xd8\xff"):
+            return "image/jpeg"
+        if self.image_bytes.startswith(b"RIFF") and self.image_bytes[8:12] == b"WEBP":
+            return "image/webp"
+        return "image/png"
+
 
 @dataclass(frozen=True)
 class LoginPollResult:

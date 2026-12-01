@@ -334,7 +334,14 @@ class MultiParserPlugin(Star):
             if action == "start":
                 data = await self._authentication_service().start_web_login(platform)
             elif action == "status":
-                data = self._authentication_service().web_login_status(platform)
+                include_qr = payload.get("include_qr", False)
+                if not isinstance(include_qr, bool):
+                    return web.error_response(
+                        "include_qr 必须是布尔值", status_code=400
+                    )
+                data = self._authentication_service().web_login_status(
+                    platform, include_qr=include_qr
+                )
             elif action == "cancel":
                 data = await self._authentication_service().cancel_web_login(platform)
             else:

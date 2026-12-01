@@ -95,6 +95,7 @@ export function createPlatformPanel(state, submit, bridge, refreshSettings) {
       bridge.apiPost("platform-login", {
         action: "status",
         platform: platform.name,
+        include_qr: true,
       }).then((response) => {
         loginStates.set(platform.key, response);
         if (["waiting", "scanned"].includes(response.status)) {
@@ -182,7 +183,12 @@ export function createPlatformPanel(state, submit, bridge, refreshSettings) {
           platform: platform.name,
         });
         if (loginPolls.get(platform.key) !== poll) return;
-        loginStates.set(platform.key, response);
+        const current = loginStates.get(platform.key);
+        const next = ["waiting", "scanned"].includes(response.status)
+          && current?.qr
+          ? { ...response, qr: current.qr }
+          : response;
+        loginStates.set(platform.key, next);
         if (!["waiting", "scanned"].includes(response.status)) {
           stopLoginPolling(platform.key);
           if (response.status === "success") {
