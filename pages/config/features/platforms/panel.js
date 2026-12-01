@@ -1,7 +1,9 @@
 import { element, platformListRow, submitOnEnter, toggle } from "../../shared/controls.js";
 
-export function createPlatformPanel(state, submit) {
+export function createPlatformPanel(state, submit, bridge, refreshSettings) {
   const drafts = new Map();
+  const loginStates = new Map();
+  const loginPolls = new Map();
   const list = document.querySelector("#platform-list");
   const detail = document.querySelector("#detail");
   const scroll = document.querySelector("#detail-scroll");
@@ -77,8 +79,146 @@ export function createPlatformPanel(state, submit) {
     }
     features.append(rows);
     detail.replaceChildren(heading, features);
+    if (platform.supports_qr_login) detail.append(loginCard(platform));
     if (platform.cookie.supported) detail.append(cookieForm(platform));
     if (platform.token) detail.append(tokenForm(platform));
+  }
+
+  function loginCard(platform) {
+    const section = element("section", { class: "card" });
+    section.append(element("h3", {}, "扫码登录"));
+    if (!loginStates.has(platform.key)) {
+      loginStates.set(platform.key, {
+        status: "loading",
+        message: "正在读取登录状态…",
+      });
+      bridge.apiPost("platform-login", {
+        action: "status",
+        platform: platform.name,
+        include_qr: true,
+      }).then((response) => {
+        loginStates.set(platform.key, response);
+        if (["waiting", "scanned"].includes(response.status)) {
+          beginLoginPolling(platform);
+        }
+        render();
+      }).catch(() => {
+        loginStates.set(platform.key, {
+          status: "error",
+          message: "读取登录状态失败。",
+        });
+        render();
+      });
+    }
+    const current = loginStates.get(platform.key) || {
+      status: "idle",
+      message: "使用平台客户端扫码登录，成功后自动保存解析所需 Cookies。",
+    };
+    section.append(element("p", { class: "description", "aria-live": "polite" }, current.message));
+
+    const actions = element("div", { class: "login-actions" });
+    const active = ["waiting", "scanned"].includes(current.status);
+    const start = element("button", {
+      class: "button primary",
+      type: "button",
+    }, current.status === "success" ? "重新扫码登录" : "扫码登录");
+    start.disabled = locked() || active || current.status === "loading";
+    start.addEventListener("click", async () => {
+      start.disabled = true;
+      try {
+        const response = await bridge.apiPost("platform-login", {
+          action: "start",
+          platform: platform.name,
+        });
+        loginStates.set(platform.key, response);
+        beginLoginPolling(platform);
+        render();
+      } catch (error) {
+        loginStates.set(platform.key, {
+          status: "error",
+          message: error.message || "无法启动扫码登录，请稍后重试。",
+        });
+        render();
+      }
+    });
+    actions.append(start);
+
+    if (active) {
+      const cancel = element("button", { class: "button danger", type: "button" }, "取消登录");
+      cancel.addEventListener("click", async () => {
+        cancel.disabled = true;
+        try {
+          const response = await bridge.apiPost("platform-login", {
+            action: "cancel",
+            platform: platform.name,
+          });
+          loginStates.set(platform.key, response);
+          stopLoginPolling(platform.key);
+          render();
+        } catch (error) {
+          loginStates.set(platform.key, { ...current, message: error.message });
+          render();
+        }
+      });
+      actions.append(cancel);
+    }
+    section.append(actions);
+    if (current.qr) {
+      const image = element("img", {
+        class: "login-qr",
+        src: current.qr,
+        alt: `${platform.name}登录二维码`,
+      });
+      section.append(image);
+    }
+    return section;
+  }
+
+  function beginLoginPolling(platform) {
+    stopLoginPolling(platform.key);
+    const timer = window.setInterval(async () => {
+      try {
+        const response = await bridge.apiPost("platform-login", {
+          action: "status",
+          platform: platform.name,
+        });
+        if (loginPolls.get(platform.key) !== poll) return;
+        const current = loginStates.get(platform.key);
+        const next = ["waiting", "scanned"].includes(response.status)
+          && current?.qr
+          ? { ...response, qr: current.qr }
+          : response;
+        loginStates.set(platform.key, next);
+        if (!["waiting", "scanned"].includes(response.status)) {
+          stopLoginPolling(platform.key);
+          if (response.status === "success") {
+            drafts.delete(`cookie:${platform.key}`);
+            try {
+              await refreshSettings();
+            } catch {
+              // 登录结果仍有效，设置页可在下一次读取时同步凭据。
+            }
+          }
+        }
+        render();
+      } catch {
+        if (loginPolls.get(platform.key) !== poll) return;
+        loginStates.set(platform.key, {
+          status: "error",
+          message: "读取扫码登录状态失败，请重新打开平台配置。",
+        });
+        stopLoginPolling(platform.key);
+        render();
+      }
+    }, 1500);
+    const poll = { timer };
+    loginPolls.set(platform.key, poll);
+  }
+
+  function stopLoginPolling(platformKey) {
+    const poll = loginPolls.get(platformKey);
+    if (poll !== undefined) window.clearInterval(poll.timer);
+    loginPolls.delete(platformKey);
   }
 
   function cookieForm(platform) {

@@ -58,6 +58,12 @@ class MultiParserPlugin(Star):
                 "读取或保存多平台解析 WebUI 设置（包含明文凭据）",
             )
             context.register_web_api(
+                f"/{PLUGIN_NAME}/platform-login",
+                self._web_platform_login_api,
+                ["POST"],
+                "管理平台配置页扫码登录",
+            )
+            context.register_web_api(
                 f"/{PLUGIN_NAME}/qq-groups",
                 self._web_qq_groups_api,
                 ["POST"],
@@ -311,6 +317,45 @@ class MultiParserPlugin(Star):
         except Exception as exc:
             logger.warning(f"WebUI 设置保存失败: {type(exc).__name__}")
             return web.error_response("设置保存失败，请重试。", status_code=500)
+
+    async def _web_platform_login_api(self):
+        """启动、查询或取消平台配置页中的扫码登录。"""
+        try:
+            payload = await web.request.json()
+        except Exception:
+            return web.error_response("请求内容格式无效", status_code=400)
+        if not isinstance(payload, dict):
+            return web.error_response("请求内容格式无效", status_code=400)
+        platform = payload.get("platform")
+        action = payload.get("action")
+        if not isinstance(platform, str) or not isinstance(action, str):
+            return web.error_response("缺少有效的平台或操作", status_code=400)
+        try:
+            if action == "start":
+                data = await self._authentication_service().start_web_login(platform)
+            elif action == "status":
+                include_qr = payload.get("include_qr", False)
+                if not isinstance(include_qr, bool):
+                    return web.error_response(
+                        "include_qr 必须是布尔值", status_code=400
+                    )
+                data = self._authentication_service().web_login_status(
+                    platform, include_qr=include_qr
+                )
+            elif action == "cancel":
+                data = await self._authentication_service().cancel_web_login(platform)
+            else:
+                return web.error_response("不支持的登录操作", status_code=400)
+        except ValueError as exc:
+            return web.error_response(str(exc), status_code=409)
+        except Exception as exc:
+            logger.warning(f"WebUI 平台扫码登录失败: {type(exc).__name__}")
+            return web.error_response(
+                "无法启动平台扫码登录，请稍后重试。", status_code=502
+            )
+        return web.json_response(
+            {"status": "ok", "data": data}, headers={"Cache-Control": "no-store"}
+        )
 
     def _web_chat_providers(self) -> list[dict[str, str]]:
         """仅向设置表单公开当前实例已加载聊天模型的 ID 和名称。"""

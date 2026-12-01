@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 
 from astrbot.api.event import AstrMessageEvent, MessageChain
 from astrbot.api.message_components import Plain
@@ -22,10 +23,12 @@ class QRLoginPoller:
 
     async def poll(
         self,
-        event: AstrMessageEvent,
+        event: AstrMessageEvent | None,
         provider: PlatformLoginProvider,
         challenge: QRLoginChallenge,
         cancel_event: asyncio.Event,
+        *,
+        on_scanned: Callable[[], Awaitable[None]] | None = None,
     ) -> LoginPollResult | None:
         """等待平台返回终态；取消时返回 ``None``。"""
         deadline = time.monotonic() + challenge.expires_in_seconds
@@ -38,9 +41,12 @@ class QRLoginPoller:
             if result.state in {LoginPollState.SUCCESS, LoginPollState.EXPIRED}:
                 return result
             if result.state == LoginPollState.SCANNED and not scanned_notified:
-                await event.send(
-                    MessageChain([Plain("二维码已扫描，请在手机上确认登录。")])
-                )
+                if event is not None:
+                    await event.send(
+                        MessageChain([Plain("二维码已扫描，请在手机上确认登录。")])
+                    )
+                if on_scanned is not None:
+                    await on_scanned()
                 scanned_notified = True
 
             remaining = deadline - time.monotonic()
