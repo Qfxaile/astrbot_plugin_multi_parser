@@ -554,6 +554,7 @@ def test_dynamic_article_uses_article_description_and_covers():
 
     result = bilibili.BilibiliParser({})._parse_dynamic_payload(payload)
 
+    assert result.content.content_type == "文章"
     assert result.content.title == "传统专栏标题"
     assert result.content.author == "专栏作者"
     assert [(item.kind, item.value) for item in result.content.ordered_contents] == [
@@ -704,6 +705,7 @@ def test_article_html_keeps_visible_text_and_image_order():
 
     result = bilibili.BilibiliParser({})._parse_article_html(html)
 
+    assert result.content.content_type == "文章"
     assert result.content.title == "专栏标题"
     assert result.content.author == "专栏作者"
     assert [(item.kind, item.value) for item in result.content.ordered_contents] == [
@@ -731,6 +733,7 @@ def test_article_payload_keeps_full_content_and_image_order():
 
     result = bilibili.BilibiliParser({})._parse_article_payload(payload)
 
+    assert result.content.content_type == "文章"
     assert result.content.title == "传统专栏标题"
     assert result.content.author == "专栏作者"
     assert [(item.kind, item.value) for item in result.content.ordered_contents] == [

@@ -94,22 +94,28 @@ function mountLogs(root, bridge) {
     exportButton.disabled = true;
     count.textContent = "正在导出筛选结果…";
     const exportFilters = { ...filterValues };
+    let writable;
     try {
-      const chunks = [];
+      if (typeof window.showSaveFilePicker !== "function") {
+        throw new Error("当前浏览器不支持分批导出文件写入，请使用支持文件写入的浏览器重试。");
+      }
+      const fileHandle = await window.showSaveFilePicker({
+        suggestedName: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv`,
+        types: [{ description: "CSV 文件", accept: { "text/csv": [".csv"] } }],
+      });
+      writable = await fileHandle.createWritable();
       let cursor;
       do {
         const data = await bridge.apiPost("logs/export", { ...exportFilters, cursor });
         if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
-        chunks.push(data.csv);
+        await writable.write(data.csv);
         cursor = data.next_cursor || null;
       } while (cursor);
-      const blob = new Blob(chunks, { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = element("a", { href: url, download: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv` });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      await writable.close();
+      writable = null;
       count.textContent = "日志已导出";
     } catch (error) {
+      if (writable) await writable.abort().catch(() => {});
       count.textContent = error?.message || "日志导出失败，请重试。";
     } finally {
       exportButton.disabled = false;

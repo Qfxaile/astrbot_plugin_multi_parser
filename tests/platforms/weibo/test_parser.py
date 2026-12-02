@@ -251,6 +251,7 @@ async def test_parse_article_keeps_text_and_downloaded_image_order(
         )
     )
 
+    assert result.content.content_type == "文章"
     assert result.content.title == "长文章标题"
     assert result.content.author == "文章作者"
     assert [item.kind for item in result.content.ordered_contents] == [

@@ -26,11 +26,27 @@ from astrbot_multi_parser.main import MultiParserPlugin, VideoSizeInfo
 from astrbot_multi_parser.platforms.weibo import parser as weibo_parser
 from astrbot_multi_parser.services.composition import container as container_module
 from astrbot_multi_parser.services.delivery import DeliveryService
+from astrbot_multi_parser.services.parsing.coordinator import _content_type_label
 from result_factory import build_result
 
 TEST_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
+
+
+def test_content_type_label_preserves_article_type_with_inline_images():
+    result = build_result(
+        platform="bilibili",
+        title="专栏标题",
+        author="专栏作者",
+        ordered_contents=[
+            OrderedContent(kind="text", value="正文"),
+            OrderedContent(kind="image", value="/tmp/article-image.jpg"),
+        ],
+    )
+    result.content.content_type = "文章"
+
+    assert _content_type_label(result) == "文章"
 
 
 class FakeParser:

@@ -102,6 +102,7 @@ class BilibiliArticleContent:
         ]
         ordered_contents.extend(parsed.content.ordered_contents)
         result = ParseResult(platform=self.name)
+        result.content.content_type = "文章"
         result.content.title = str(data.get("title") or parsed.content.title)
         result.content.author = str(author.get("name") or parsed.content.author)
         result.content.ordered_contents.extend(ordered_contents)
@@ -128,6 +129,7 @@ class BilibiliArticleContent:
         if not parser.contents:
             raise ValueError("B站专栏正文不可访问")
         result = ParseResult(platform=self.name)
+        result.content.content_type = "文章"
         result.content.title = parser.title or "B站专栏"
         result.content.author = parser.author or "未知作者"
         result.content.ordered_contents.extend(parser.contents)
