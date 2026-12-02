@@ -4,7 +4,6 @@ import { logButton, logRow, createLogDetails, STATUS_LABELS } from "./rows.js";
 import { createLogFilters } from "./filters.js";
 
 const filterValues = {};
-const MAX_FALLBACK_EXPORT_BYTES = 4 * 1024 * 1024;
 let panel;
 
 export function loadLogs(bridge, platforms = []) {
@@ -95,48 +94,32 @@ function mountLogs(root, bridge) {
     exportButton.disabled = true;
     count.textContent = "正在导出筛选结果…";
     const exportFilters = { ...filterValues };
+    const filename = `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv`;
     let writable;
-    const chunks = [];
-    let fallbackBytes = 0;
-    let usingDownloadFallback = typeof window.showSaveFilePicker !== "function";
     try {
       if (typeof window.showSaveFilePicker === "function") {
         try {
           const fileHandle = await window.showSaveFilePicker({
-            suggestedName: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv`,
+            suggestedName: filename,
             types: [{ description: "CSV 文件", accept: { "text/csv": [".csv"] } }],
           });
           writable = await fileHandle.createWritable();
         } catch (error) {
           if (error?.name === "AbortError") throw error;
-          usingDownloadFallback = true;
         }
       }
-      if (usingDownloadFallback) {
-        count.textContent = "当前环境使用浏览器下载回退，最多导出 4 MiB…";
-      }
-      let cursor;
-      do {
-        const data = await bridge.apiPost("logs/export", { ...exportFilters, cursor });
-        if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
-        if (writable) {
-          await writable.write(data.csv);
-        } else {
-          fallbackBytes += new TextEncoder().encode(data.csv).byteLength;
-          if (fallbackBytes > MAX_FALLBACK_EXPORT_BYTES) {
-            throw new Error(
-              "当前页面无法流式写入文件，浏览器下载回退上限为 4 MiB。本次导出已停止，请在支持文件写入的环境重试。",
-            );
-          }
-          chunks.push(data.csv);
-        }
-        cursor = data.next_cursor || null;
-      } while (cursor);
       if (writable) {
+        let cursor;
+        do {
+          const data = await bridge.apiPost("logs/export", { ...exportFilters, cursor });
+          if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
+          await writable.write(data.csv);
+          cursor = data.next_cursor || null;
+        } while (cursor);
         await writable.close();
         writable = null;
       } else {
-        downloadCsv(chunks);
+        await bridge.download("logs/download", exportFilters, filename);
       }
       count.textContent = "日志已导出";
     } catch (error) {
@@ -147,20 +130,6 @@ function mountLogs(root, bridge) {
     } finally {
       exportButton.disabled = false;
     }
-  }
-
-  function downloadCsv(chunks) {
-    const blob = new Blob(chunks, { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = element("a", {
-      href: url,
-      download: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv`,
-      hidden: "",
-    });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function renderPage({ rows, counts, total, matched, page: currentPage, page_size: pageSize, ...choices }) {

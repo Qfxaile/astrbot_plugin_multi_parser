@@ -150,6 +150,24 @@ async def test_log_export_uses_stable_bounded_batches(tmp_path):
     assert len(set(exported)) == 1007
 
 
+async def test_log_export_stream_yields_all_filtered_rows_in_bounded_batches(tmp_path):
+    service = PluginObservability(tmp_path / "observability.sqlite3")
+    for index in range(1007):
+        service.record_parse("douyin", "success", index, result=str(index))
+    service.record_parse("bilibili", "failure", 1, result="excluded")
+    await service.flush()
+
+    chunks = [
+        chunk async for chunk in service.export_logs_stream({"platform": "douyin"})
+    ]
+    rows = list(csv.reader(io.StringIO("".join(chunks).removeprefix("\ufeff"))))
+
+    assert len(chunks) == 3
+    assert len(rows) == 1008
+    assert rows[0][6] == "解析平台"
+    assert rows[-1][10] != "excluded"
+
+
 async def test_existing_log_database_keeps_rows_when_adding_session_fields(tmp_path):
     database = tmp_path / "observability.sqlite3"
     with sqlite3.connect(database) as connection:
