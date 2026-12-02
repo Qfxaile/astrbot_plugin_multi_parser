@@ -203,11 +203,11 @@ export function createPlatformPanel(state, submit, bridge, refreshSettings) {
         render();
       } catch {
         if (loginPolls.get(platform.key) !== poll) return;
+        const current = loginStates.get(platform.key);
         loginStates.set(platform.key, {
-          status: "error",
-          message: "读取扫码登录状态失败，请重新打开平台配置。",
+          ...current,
+          message: "读取扫码登录状态失败，正在重试；仍可取消登录。",
         });
-        stopLoginPolling(platform.key);
         render();
       }
     }, 1500);
