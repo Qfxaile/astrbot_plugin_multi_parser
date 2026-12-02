@@ -32,6 +32,7 @@ class ContentDocument:
     image_urls: list[str] = field(default_factory=list)
     extra_lines: list[str] = field(default_factory=list)
     ordered_contents: list[OrderedContent] = field(default_factory=list)
+    content_type: str = ""
 
 
 @dataclass

@@ -94,23 +94,39 @@ function mountLogs(root, bridge) {
     exportButton.disabled = true;
     count.textContent = "正在导出筛选结果…";
     const exportFilters = { ...filterValues };
+    const filename = `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv`;
+    let writable;
     try {
-      const chunks = [];
-      let cursor;
-      do {
-        const data = await bridge.apiPost("logs/export", { ...exportFilters, cursor });
-        if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
-        chunks.push(data.csv);
-        cursor = data.next_cursor || null;
-      } while (cursor);
-      const blob = new Blob(chunks, { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = element("a", { href: url, download: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv` });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      if (typeof window.showSaveFilePicker === "function") {
+        try {
+          const fileHandle = await window.showSaveFilePicker({
+            suggestedName: filename,
+            types: [{ description: "CSV 文件", accept: { "text/csv": [".csv"] } }],
+          });
+          writable = await fileHandle.createWritable();
+        } catch (error) {
+          if (error?.name === "AbortError") throw error;
+        }
+      }
+      if (writable) {
+        let cursor;
+        do {
+          const data = await bridge.apiPost("logs/export", { ...exportFilters, cursor });
+          if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
+          await writable.write(data.csv);
+          cursor = data.next_cursor || null;
+        } while (cursor);
+        await writable.close();
+        writable = null;
+      } else {
+        await bridge.download("logs/download", exportFilters, filename);
+      }
       count.textContent = "日志已导出";
     } catch (error) {
-      count.textContent = error?.message || "日志导出失败，请重试。";
+      if (writable) await writable.abort().catch(() => {});
+      count.textContent = error?.name === "AbortError"
+        ? "已取消日志导出"
+        : error?.message || "日志导出失败，请重试。";
     } finally {
       exportButton.disabled = false;
     }

@@ -8,7 +8,7 @@ import os
 import re
 import sqlite3
 from collections import Counter, deque
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from math import ceil
@@ -329,6 +329,18 @@ class PluginObservability:
             return {"csv": csv_text, "next_cursor": next_cursor}
 
         return await self._query(read)
+
+    async def export_logs_stream(
+        self, filters: dict[str, object] | None = None
+    ) -> AsyncIterator[str]:
+        """按有界数据库批次生成完整筛选日志的 CSV 文本块。"""
+        cursor = None
+        while True:
+            batch = await self.export_logs(filters, cursor)
+            yield str(batch["csv"])
+            cursor = batch["next_cursor"]
+            if cursor is None:
+                return
 
     def _enqueue(self, operation: _Write) -> None:
         self._pending.append(operation)

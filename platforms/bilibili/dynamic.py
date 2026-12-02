@@ -39,6 +39,7 @@ class BilibiliDynamicContent:
         major = dynamic.get("major") or {}
         major_type = major.get("type", "")
         title = "B站动态"
+        content_type = ""
         image_urls: list[str] = []
         if major_type == "MAJOR_TYPE_OPUS":
             opus = major.get("opus") or {}
@@ -55,6 +56,7 @@ class BilibiliDynamicContent:
             if cover := archive.get("cover"):
                 image_urls.append(original_image_url(str(cover)))
         elif major_type == "MAJOR_TYPE_ARTICLE":
+            content_type = "文章"
             article = major.get("article") or {}
             title = str(article.get("title") or title)
             description = description or str(article.get("desc") or "").strip()
@@ -71,6 +73,7 @@ class BilibiliDynamicContent:
             OrderedContent(kind="image", value=url) for url in image_urls
         )
         result = ParseResult(platform=self.name)
+        result.content.content_type = content_type
         result.content.title, result.content.author = title, author
         result.content.ordered_contents.extend(ordered_contents)
         return result

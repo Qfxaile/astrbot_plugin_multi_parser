@@ -6,7 +6,7 @@ def parse_article_payload(payload: object) -> ParseResult:
     """将知乎文章载荷转换为统一解析结果。"""
     if not isinstance(payload, dict) or not payload:
         raise ValueError("知乎文章数据为空")
-    return content_result(
+    result = content_result(
         payload,
         title=str(payload.get("title") or "知乎文章"),
         empty_message="知乎文章数据为空",
@@ -16,3 +16,5 @@ def parse_article_payload(payload: object) -> ParseResult:
             ("收藏", ("favoriteCount", "favorite_count", "favoritesCount")),
         ),
     )
+    result.content.content_type = "文章"
+    return result

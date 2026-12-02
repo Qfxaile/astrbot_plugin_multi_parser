@@ -88,6 +88,12 @@ class MultiParserPlugin(Star):
                 "导出插件解析运行日志",
             )
             context.register_web_api(
+                f"/{PLUGIN_NAME}/logs/download",
+                self._web_logs_download_api,
+                ["GET"],
+                "流式下载插件解析运行日志",
+            )
+            context.register_web_api(
                 f"/{PLUGIN_NAME}/about",
                 self._web_about_api,
                 ["GET"],
@@ -454,6 +460,41 @@ class MultiParserPlugin(Star):
         return web.json_response(
             {"status": "ok", "data": export},
             headers={"Cache-Control": "no-store"},
+        )
+
+    async def _web_logs_download_api(self):
+        """以 CSV 附件响应分批生成的完整筛选日志。"""
+        filters = {
+            key: web.request.query.get(key, "")
+            for key in (
+                "start",
+                "end",
+                "source",
+                "platform",
+                "content_type",
+                "status",
+                "query",
+            )
+        }
+
+        async def csv_chunks():
+            try:
+                async for chunk in self._services.observability.export_logs_stream(
+                    filters
+                ):
+                    yield chunk
+            except Exception:
+                logger.exception("流式导出插件 SQLite 解析日志失败")
+                raise
+
+        return web.stream_response(
+            csv_chunks(),
+            content_type="text/csv; charset=utf-8",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": 'attachment; filename="plugin-parse-logs.csv"',
+                "X-Content-Type-Options": "nosniff",
+            },
         )
 
     async def _web_about_api(self):

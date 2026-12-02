@@ -26,11 +26,27 @@ from astrbot_multi_parser.main import MultiParserPlugin, VideoSizeInfo
 from astrbot_multi_parser.platforms.weibo import parser as weibo_parser
 from astrbot_multi_parser.services.composition import container as container_module
 from astrbot_multi_parser.services.delivery import DeliveryService
+from astrbot_multi_parser.services.parsing.coordinator import _content_type_label
 from result_factory import build_result
 
 TEST_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
+
+
+def test_content_type_label_preserves_article_type_with_inline_images():
+    result = build_result(
+        platform="bilibili",
+        title="专栏标题",
+        author="专栏作者",
+        ordered_contents=[
+            OrderedContent(kind="text", value="正文"),
+            OrderedContent(kind="image", value="/tmp/article-image.jpg"),
+        ],
+    )
+    result.content.content_type = "文章"
+
+    assert _content_type_label(result) == "文章"
 
 
 class FakeParser:
@@ -235,7 +251,7 @@ def test_plugin_registers_web_settings_api_with_plugin_name_prefix():
     assert handler.__name__ == "_web_settings_api"
     assert methods == ["GET", "POST"]
     assert description
-    assert len(context.registered_web_apis) == 7
+    assert len(context.registered_web_apis) == 8
     assert context.registered_web_apis[1][0:3:2] == (
         "/astrbot_plugin_multi_parser/platform-login",
         ["POST"],
@@ -248,6 +264,7 @@ def test_plugin_registers_web_settings_api_with_plugin_name_prefix():
         "/astrbot_plugin_multi_parser/dashboard",
         "/astrbot_plugin_multi_parser/logs",
         "/astrbot_plugin_multi_parser/logs/export",
+        "/astrbot_plugin_multi_parser/logs/download",
         "/astrbot_plugin_multi_parser/about",
     ]
     assert context.registered_web_apis[3][2] == ["GET", "POST"]
@@ -401,6 +418,44 @@ async def test_web_logs_export_api_returns_csv_without_caching(monkeypatch):
     plugin._services.observability.export_logs.assert_awaited_once_with(
         {"status": "success"}, cursor=None
     )
+
+
+async def test_web_logs_download_api_streams_csv_with_filters(monkeypatch):
+    plugin = MultiParserPlugin(None, {})
+    seen_filters = []
+
+    async def chunks(filters):
+        seen_filters.append(filters)
+        yield "\ufeff时间\n"
+        yield "2026-12-02T00:00:00,success\n"
+
+    plugin._services.observability.export_logs_stream = chunks
+    monkeypatch.setattr(
+        main.web,
+        "request",
+        SimpleNamespace(query={"platform": "douyin", "query": "sender-1"}),
+    )
+
+    response = await plugin._web_logs_download_api()
+    body = "".join([chunk async for chunk in response.body_iterator])
+
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="plugin-parse-logs.csv"'
+    )
+    assert body == "\ufeff时间\n2026-12-02T00:00:00,success\n"
+    assert seen_filters == [
+        {
+            "start": "",
+            "end": "",
+            "source": "",
+            "platform": "douyin",
+            "content_type": "",
+            "status": "",
+            "query": "sender-1",
+        }
+    ]
 
 
 async def test_auto_parse_does_not_wait_for_observability_writes(monkeypatch):

@@ -303,6 +303,8 @@ def _parse_log_context(
 
 def _content_type_label(result: ParseResult) -> str:
     """按统一解析结果中的主要媒体给日志生成稳定的粗粒度类型。"""
+    if result.content.content_type:
+        return result.content.content_type
     if result.media.video_url:
         return "视频"
     if result.ordered_image_references:

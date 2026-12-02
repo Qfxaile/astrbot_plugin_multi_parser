@@ -52,7 +52,7 @@ uv run ruff check .
 | 需求 | 首选位置 |
 | --- | --- |
 | 插件注册、事件入口 | `main.py`；插件级服务装配由 `services/composition/container.py` 的 `ServiceContainer` 负责 |
-| 解析结果和上下文契约 | `core/contracts/`；`ContentDocument`、`MediaBundle`、`ParseDiagnostics` 分别提供内容、媒体和诊断领域视图；所有平台源码已迁移生产读取/写入到领域视图；京东、淘宝、拼多多仍保留源码且不注册；`ParseResult.visible_text_lines`、`ParseResult.ordered_image_references` 提供后处理视图 |
+| 解析结果和上下文契约 | `core/contracts/`；`ContentDocument`、`MediaBundle`、`ParseDiagnostics` 分别提供内容、媒体和诊断领域视图，`ContentDocument.content_type` 可保留解析器明确识别的内容类型；所有平台源码已迁移生产读取/写入到领域视图；京东、淘宝、拼多多仍保留源码且不注册；`ParseResult.visible_text_lines`、`ParseResult.ordered_image_references` 提供后处理视图 |
 | 登录契约、登录 HTTP 基类和二维码渲染 | `core/platform_login.py` |
 | 安全 HTTP、可信 URL、Cookie、平台代理、商品网页元数据、媒体和渲染 | `core/http.py`、`core/webpage.py`、`core/product_metadata.py`、`core/media/operations.py`、`core/rendering/result_renderer.py`；`ParseResultRenderer` 负责结果到消息组件的转换 |
 | 配置类型读取与平台开关 | `core/settings/values.py`；基础设施和服务不得重复实现配置类型转换 |
