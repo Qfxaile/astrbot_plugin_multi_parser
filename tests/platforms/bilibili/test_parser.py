@@ -554,6 +554,7 @@ def test_dynamic_article_uses_article_description_and_covers():
 
     result = bilibili.BilibiliParser({})._parse_dynamic_payload(payload)
 
+    assert result.content.content_type == "文章"
     assert result.content.title == "传统专栏标题"
     assert result.content.author == "专栏作者"
     assert [(item.kind, item.value) for item in result.content.ordered_contents] == [
@@ -704,6 +705,7 @@ def test_article_html_keeps_visible_text_and_image_order():
 
     result = bilibili.BilibiliParser({})._parse_article_html(html)
 
+    assert result.content.content_type == "文章"
     assert result.content.title == "专栏标题"
     assert result.content.author == "专栏作者"
     assert [(item.kind, item.value) for item in result.content.ordered_contents] == [
@@ -731,6 +733,7 @@ def test_article_payload_keeps_full_content_and_image_order():
 
     result = bilibili.BilibiliParser({})._parse_article_payload(payload)
 
+    assert result.content.content_type == "文章"
     assert result.content.title == "传统专栏标题"
     assert result.content.author == "专栏作者"
     assert [(item.kind, item.value) for item in result.content.ordered_contents] == [
@@ -1084,7 +1087,14 @@ async def test_video_materializes_original_cover(monkeypatch, assert_temporary_i
 
 
 @pytest.mark.asyncio
-async def test_video_api_requests_use_bilibili_cookie(monkeypatch):
+@pytest.mark.parametrize(
+    ("configured_quality", "expected_quality"),
+    [(None, "16"), ("80", "80"), ("invalid", "16")],
+)
+@pytest.mark.parametrize("video_id", ["BV1xx411c7mD", "av123456"])
+async def test_video_api_requests_use_bilibili_cookie_and_quality(
+    monkeypatch, configured_quality, expected_quality, video_id
+):
     requests = []
     client_kwargs = []
 
@@ -1118,18 +1128,25 @@ async def test_video_api_requests_use_bilibili_cookie(monkeypatch):
         return async_client(transport=httpx.MockTransport(handler), **kwargs)
 
     monkeypatch.setattr(bilibili.httpx, "AsyncClient", create_client)
-    parser = bilibili.BilibiliParser(
-        {"bilibili_cookies": "SESSDATA=api-session; bili_jct=csrf-token"}
-    )
+    config = {"bilibili_cookies": "SESSDATA=api-session; bili_jct=csrf-token"}
+    if configured_quality is not None:
+        config["bilibili_video_quality"] = configured_quality
+    parser = bilibili.BilibiliParser(config)
 
-    info = await parser._get_video_info("BV1xx411c7mD")
-    play_url = await parser._get_play_url(str(info["cid"]), "BV1xx411c7mD")
+    info = await parser._get_video_info(video_id)
+    play_url = await parser._get_play_url(str(info["cid"]), video_id)
 
     assert play_url == "https://video.example"
     assert [request.url.path for request in requests] == [
         "/x/web-interface/view",
         "/x/player/playurl",
     ]
+    id_key = "bvid" if video_id.startswith("BV") else "avid"
+    expected_id = video_id if id_key == "bvid" else video_id[2:]
+    assert requests[1].url.params[id_key] == expected_id
+    assert requests[1].url.params["qn"] == expected_quality
+    if expected_quality in {"80", "112"}:
+        assert requests[1].url.params["high_quality"] == "1"
     assert all(
         "SESSDATA=api-session" in request.headers["Cookie"] for request in requests
     )
@@ -1141,6 +1158,108 @@ async def test_video_api_requests_use_bilibili_cookie(monkeypatch):
         == [".bilibili.com", ".bilibili.com"]
         for kwargs in client_kwargs
     )
+
+
+@pytest.mark.asyncio
+async def test_default_bilibili_video_quality_works_without_cookies(monkeypatch):
+    requests = []
+    async_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={"code": 0, "data": {"durl": [{"url": "https://video.example"}]}},
+            request=request,
+        )
+
+    monkeypatch.setattr(
+        bilibili.httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    parser = bilibili.BilibiliParser({})
+
+    play_url = await parser._get_play_url("123", "BV1xx411c7mD")
+
+    assert play_url == "https://video.example"
+    assert requests[0].url.params["qn"] == "16"
+    assert "cookie" not in requests[0].headers
+
+
+@pytest.mark.asyncio
+async def test_bilibili_retries_lower_quality_when_requested_quality_needs_login(
+    monkeypatch,
+):
+    requested_qualities = []
+    async_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        quality = request.url.params["qn"]
+        requested_qualities.append((quality, request.url.params.get("high_quality")))
+        if quality == "80":
+            return httpx.Response(
+                200,
+                json={"code": -101, "message": "账号未登录"},
+                request=request,
+            )
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {
+                    "quality": 64,
+                    "durl": [{"url": "https://video.example/720p.mp4"}],
+                },
+            },
+            request=request,
+        )
+
+    monkeypatch.setattr(
+        bilibili.httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    parser = bilibili.BilibiliParser({"bilibili_video_quality": "80"})
+
+    play_url = await parser._get_play_url("123", "BV1xx411c7mD")
+
+    assert play_url == "https://video.example/720p.mp4"
+    assert requested_qualities == [("80", "1"), ("64", None)]
+
+
+@pytest.mark.asyncio
+async def test_bilibili_retries_lower_quality_when_play_url_list_is_empty(monkeypatch):
+    requested_qualities = []
+    async_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        quality = request.url.params["qn"]
+        requested_qualities.append(quality)
+        payload = (
+            {"code": 0, "data": {"quality": 80, "durl": []}}
+            if quality == "80"
+            else {
+                "code": 0,
+                "data": {
+                    "quality": 64,
+                    "durl": [{"url": "https://video.example/720p.mp4"}],
+                },
+            }
+        )
+        return httpx.Response(200, json=payload, request=request)
+
+    monkeypatch.setattr(
+        bilibili.httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    parser = bilibili.BilibiliParser({"bilibili_video_quality": "80"})
+
+    play_url = await parser._get_play_url("123", "BV1xx411c7mD")
+
+    assert play_url == "https://video.example/720p.mp4"
+    assert requested_qualities == ["80", "64"]
 
 
 @pytest.mark.asyncio

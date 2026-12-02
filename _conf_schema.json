@@ -298,11 +298,25 @@
     "default": 4,
     "hint": "同时下载的图片数量，取值范围 1～16；数值越大速度可能越快，但会占用更多网络连接。"
   },
+  "send_video_preview": {
+    "description": "发送视频预览",
+    "type": "bool",
+    "default": true,
+    "hint": "控制可直发视频前是否先发送封面、标题、简介和作者等预览内容。"
+  },
   "send_video_by_url": {
     "description": "直发视频",
     "type": "bool",
     "default": true,
     "hint": "解析到视频直链后，直接通过 URL 发送视频。"
+  },
+  "bilibili_video_quality": {
+    "description": "B站视频清晰度",
+    "type": "string",
+    "default": "16",
+    "options": ["16", "32", "64", "80", "112"],
+    "labels": ["360P", "480P", "720P", "1080P", "1080P 高码率"],
+    "hint": "目标清晰度受账号权限和视频可用档位限制。"
   },
   "max_video_size_mb": {
     "description": "视频大小上限",

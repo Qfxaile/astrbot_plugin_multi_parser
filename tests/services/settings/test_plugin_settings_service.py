@@ -87,6 +87,7 @@ async def test_native_menu_updates_live_values_and_keeps_unrelated_config():
             "revision": 0,
             "settings": {
                 "forward_mode": "never",
+                "send_video_preview": False,
                 "parse_mode": "tool",
                 "enable_ai_summary": True,
                 "ai_summary_text_provider_id": "summarizer",
@@ -98,6 +99,7 @@ async def test_native_menu_updates_live_values_and_keeps_unrelated_config():
     )
 
     assert settings.text("forward_mode") == "never"
+    assert settings.boolean("send_video_preview", True) is False
     assert settings.text("parse_mode") == "tool"
     assert settings.boolean("enable_ai_summary") is True
     assert settings.text("ai_summary_text_provider_id") == "summarizer"
@@ -111,6 +113,7 @@ async def test_native_menu_updates_live_values_and_keeps_unrelated_config():
     }
     assert group_values["ai_summary_prompt"] == prompt
     assert group_values["forward_mode"] == "never"
+    assert group_values["send_video_preview"] is False
     assert config["github_token"] == "keep"
     assert config["internal_option"] == 3
     assert config.save_calls == 1
@@ -121,6 +124,8 @@ async def test_native_menu_updates_live_values_and_keeps_unrelated_config():
     "invalid",
     [
         {"forward_mode": "unknown"},
+        {"bilibili_video_quality": "2160"},
+        {"send_video_preview": "false"},
         {"non_forward_message_limit": -2},
         {"enable_ai_summary": "true"},
         {"request_timeout_seconds": True},
@@ -353,6 +358,7 @@ async def test_snapshot_returns_plaintext_cookies_and_partial_update_preserves_o
     await service.load()
     snapshot = service.snapshot()
     bilibili = next(item for item in snapshot["platforms"] if item["key"] == "bilibili")
+    assert bilibili["supports_qr_login"] is True
     assert bilibili["cookie"] == {
         "supported": True,
         "value": "SESSDATA=secret",
@@ -362,6 +368,12 @@ async def test_snapshot_returns_plaintext_cookies_and_partial_update_preserves_o
             "parse_type_controls_ready"
         ]
         is True
+    )
+    assert (
+        next(item for item in snapshot["platforms"] if item["key"] == "github")[
+            "supports_qr_login"
+        ]
+        is False
     )
     assert (
         next(item for item in snapshot["platforms"] if item["key"] == "douyin")[

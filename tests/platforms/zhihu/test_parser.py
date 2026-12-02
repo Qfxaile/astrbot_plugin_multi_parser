@@ -222,6 +222,7 @@ def test_article_payload_uses_article_title_and_multiple_video_policy():
         }
     )
 
+    assert result.content.content_type == "文章"
     assert result.content.title == "专栏标题"
     assert result.content.author == "文章作者"
     assert result.media.video_url == "https://video.zhihu.com/first.mp4"

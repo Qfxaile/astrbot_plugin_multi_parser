@@ -117,6 +117,7 @@ async def test_parse_article_materializes_wechat_image(
 
     result = await parser.parse(ParseContext(text=article_url))
 
+    assert result.content.content_type == "文章"
     assert result.content.title == "公众号文章"
     assert result.content.author == "公众号作者"
     image_item = result.content.ordered_contents[1]

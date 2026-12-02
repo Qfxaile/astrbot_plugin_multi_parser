@@ -24,6 +24,8 @@ NATIVE_GROUPS = {
             "视频发送与回退",
             (
                 "send_video_by_url",
+                "send_video_preview",
+                "bilibili_video_quality",
                 "max_video_size_mb",
                 "video_over_limit_action",
                 "allow_unknown_video_size",

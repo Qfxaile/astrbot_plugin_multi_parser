@@ -1,11 +1,12 @@
 #logs-content { display: flex; height: 100%; flex-direction: column; gap: 12px; }
 .logs-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; }
+.logs-header-actions { display: flex; flex: none; gap: 6px; }
 .logs-view { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 12px; }
 .logs-toolbar, .logs-frame { margin: 0; }
 .logs-toolbar { padding: 12px; }
 .logs-filters {
   display: grid;
-  grid-template-columns: minmax(300px, 1.8fr) minmax(180px, 2fr) repeat(3, minmax(112px, 1fr));
+  grid-template-columns: minmax(300px, 1.8fr) minmax(180px, 2fr) repeat(4, minmax(112px, 1fr));
   align-items: end;
   gap: 10px;
 }
@@ -40,9 +41,9 @@
 .logs-tool > .icon-slot { width: 16px; height: 16px; }
 .logs-tool:not(:disabled):hover { color: var(--text); }
 .logs-frame { display: flex; min-height: 180px; flex: 1; flex-direction: column; overflow: hidden; padding: 0; }
-.logs-table-scroll { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
+.logs-table-scroll { min-width: 0; min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
 .logs-table-scroll:focus-visible { outline-offset: -2px; }
-.runtime-log-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: left; font-size: 13px; }
+.runtime-log-table { width: 100%; min-width: 1100px; border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: left; font-size: 13px; }
 .runtime-log-table th, .runtime-log-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .runtime-log-table th {
   position: sticky;
@@ -54,10 +55,10 @@
   white-space: nowrap;
 }
 .runtime-log-table th:nth-child(1) { width: 114px; }
-.runtime-log-table th:nth-child(2) { width: 22%; }
-.runtime-log-table th:nth-child(3) { width: 13%; }
-.runtime-log-table th:nth-child(5) { width: 14%; }
-.runtime-log-table th:nth-child(6) { width: 98px; }
+.runtime-log-table th:nth-child(2) { width: 17%; }
+.runtime-log-table th:nth-child(3), .runtime-log-table th:nth-child(4), .runtime-log-table th:nth-child(5) { width: 12%; }
+.runtime-log-table th:nth-child(6) { width: 18%; }
+.runtime-log-table th:nth-child(8) { width: 88px; }
 .runtime-log-table th:last-child { width: 62px; }
 .runtime-log-table th:last-child, .logs-cell-detail { text-align: center; }
 .runtime-log-table tbody tr:last-child td { border-bottom: 0; }
@@ -104,27 +105,5 @@
   .logs-filters > :nth-child(-n+2) { grid-column: 1 / -1; }
   .logs-toolbar .settings-select select { padding-inline: 6px 24px; }
   .logs-toolbar .settings-select::after { right: 9px; }
-  .runtime-log-table, .runtime-log-table tbody { display: block; }
-  .runtime-log-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .logs-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(54px, 24%) 32px;
-    grid-template-areas: "source status detail" "time platform detail" "link duration duration";
-    align-items: center;
-    gap: 4px 8px;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--line);
-  }
-  .logs-row:last-child { border-bottom: 0; }
-  .logs-row td { min-width: 0; padding: 0; border: 0; }
-  .logs-cell-time { grid-area: time; }
-  .logs-cell-time time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
-  .logs-cell-source { grid-area: source; }
-  .logs-cell-platform { grid-area: platform; }
-  .logs-cell-link { grid-area: link; }
-  .logs-cell-status { grid-area: status; }
-  .logs-cell-duration { grid-area: duration; text-align: right; }
-  .logs-cell-detail { grid-area: detail; }
-  .runtime-log-table .logs-empty-row, .runtime-log-table .logs-state { display: block; }
   .logs-detail-fields { gap: 8px 10px; }
 }

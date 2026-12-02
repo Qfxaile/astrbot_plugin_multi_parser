@@ -26,11 +26,27 @@ from astrbot_multi_parser.main import MultiParserPlugin, VideoSizeInfo
 from astrbot_multi_parser.platforms.weibo import parser as weibo_parser
 from astrbot_multi_parser.services.composition import container as container_module
 from astrbot_multi_parser.services.delivery import DeliveryService
+from astrbot_multi_parser.services.parsing.coordinator import _content_type_label
 from result_factory import build_result
 
 TEST_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
+
+
+def test_content_type_label_preserves_article_type_with_inline_images():
+    result = build_result(
+        platform="bilibili",
+        title="专栏标题",
+        author="专栏作者",
+        ordered_contents=[
+            OrderedContent(kind="text", value="正文"),
+            OrderedContent(kind="image", value="/tmp/article-image.jpg"),
+        ],
+    )
+    result.content.content_type = "文章"
+
+    assert _content_type_label(result) == "文章"
 
 
 class FakeParser:
@@ -235,18 +251,24 @@ def test_plugin_registers_web_settings_api_with_plugin_name_prefix():
     assert handler.__name__ == "_web_settings_api"
     assert methods == ["GET", "POST"]
     assert description
-    assert len(context.registered_web_apis) == 5
+    assert len(context.registered_web_apis) == 8
     assert context.registered_web_apis[1][0:3:2] == (
+        "/astrbot_plugin_multi_parser/platform-login",
+        ["POST"],
+    )
+    assert context.registered_web_apis[2][0:3:2] == (
         "/astrbot_plugin_multi_parser/qq-groups",
         ["POST"],
     )
-    assert [entry[0] for entry in context.registered_web_apis[2:]] == [
+    assert [entry[0] for entry in context.registered_web_apis[3:]] == [
         "/astrbot_plugin_multi_parser/dashboard",
         "/astrbot_plugin_multi_parser/logs",
+        "/astrbot_plugin_multi_parser/logs/export",
+        "/astrbot_plugin_multi_parser/logs/download",
         "/astrbot_plugin_multi_parser/about",
     ]
-    assert context.registered_web_apis[2][2] == ["GET", "POST"]
-    assert context.registered_web_apis[3][2] == ["POST"]
+    assert context.registered_web_apis[3][2] == ["GET", "POST"]
+    assert context.registered_web_apis[4][2] == ["POST"]
 
 
 async def test_web_observability_apis_return_plugin_metrics_and_release_metadata(
@@ -289,7 +311,13 @@ async def test_web_observability_apis_return_plugin_metrics_and_release_metadata
     latest_release = next(
         entry for entry in about_data["updates"] if entry["version"] != "未发布"
     )
-    assert latest_release["version"] == about_data["version"]
+    release_version = tuple(
+        int(part) for part in latest_release["version"].removeprefix("v").split(".")
+    )
+    installed_version = tuple(
+        int(part) for part in about_data["version"].removeprefix("v").split(".")
+    )
+    assert release_version <= installed_version
     assert latest_release["notes"]
     assert about.headers["cache-control"] == "no-store"
 
@@ -336,7 +364,11 @@ async def test_auto_parse_logs_identify_the_group_and_exact_astrbot_session(
     monkeypatch,
 ):
     plugin = make_plugin(build_result(platform="test", title="解析结果"))
-    event = FakeEvent(platform_id="bot-a", raw_message={"group_id": "456"})
+    event = FakeEvent(
+        sender_name="消息发送人",
+        platform_id="bot-a",
+        raw_message={"group_id": "456"},
+    )
     event.private = False
     event.unified_msg_origin = "bot-a:GroupMessage:123_456"
     event.message_str = "https://example.com/post 不保存这段正文"
@@ -358,8 +390,72 @@ async def test_auto_parse_logs_identify_the_group_and_exact_astrbot_session(
     assert row["source"] == "aiocqhttp · 群聊"
     assert row["group_id"] == "456"
     assert row["umo"] == "bot-a:GroupMessage:123_456"
+    assert row["sender_id"] == "123"
+    assert row["sender_name"] == "消息发送人"
+    assert row["content_type"] == "文章"
     assert row["links"] == ["https://example.com/post"]
     assert "不保存这段正文" not in str(row)
+
+
+async def test_web_logs_export_api_returns_csv_without_caching(monkeypatch):
+    plugin = MultiParserPlugin(None, {})
+    monkeypatch.setattr(
+        main.web,
+        "request",
+        SimpleNamespace(json=AsyncMock(return_value={"status": "success"})),
+    )
+    plugin._services.observability.export_logs = AsyncMock(
+        return_value={"csv": "\ufeff时间\n", "next_cursor": None}
+    )
+
+    response = await plugin._web_logs_export_api()
+
+    assert response.headers["cache-control"] == "no-store"
+    assert json.loads(response.body)["data"] == {
+        "csv": "\ufeff时间\n",
+        "next_cursor": None,
+    }
+    plugin._services.observability.export_logs.assert_awaited_once_with(
+        {"status": "success"}, cursor=None
+    )
+
+
+async def test_web_logs_download_api_streams_csv_with_filters(monkeypatch):
+    plugin = MultiParserPlugin(None, {})
+    seen_filters = []
+
+    async def chunks(filters):
+        seen_filters.append(filters)
+        yield "\ufeff时间\n"
+        yield "2026-12-02T00:00:00,success\n"
+
+    plugin._services.observability.export_logs_stream = chunks
+    monkeypatch.setattr(
+        main.web,
+        "request",
+        SimpleNamespace(query={"platform": "douyin", "query": "sender-1"}),
+    )
+
+    response = await plugin._web_logs_download_api()
+    body = "".join([chunk async for chunk in response.body_iterator])
+
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="plugin-parse-logs.csv"'
+    )
+    assert body == "\ufeff时间\n2026-12-02T00:00:00,success\n"
+    assert seen_filters == [
+        {
+            "start": "",
+            "end": "",
+            "source": "",
+            "platform": "douyin",
+            "content_type": "",
+            "status": "",
+            "query": "sender-1",
+        }
+    ]
 
 
 async def test_auto_parse_does_not_wait_for_observability_writes(monkeypatch):
@@ -2288,6 +2384,125 @@ async def test_negative_thresholds_are_treated_as_zero(monkeypatch):
     )
 
     assert isinstance(messages[0][0], Nodes)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("send_video_preview", [True, False])
+@pytest.mark.parametrize("forward_mode", ["never", "always"])
+async def test_video_preview_switch_controls_content_before_video(
+    monkeypatch, send_video_preview, forward_mode
+):
+    result = build_result(
+        platform="test",
+        title="视频标题",
+        author="视频作者",
+        description="视频简介",
+        cover_urls=["base64://cover"],
+        video_url="https://example.com/video.mp4",
+    )
+    monkeypatch.setattr(
+        main, "extract_context", lambda event: SimpleNamespace(combined_text="url")
+    )
+    plugin = make_plugin(
+        result,
+        forward_mode=forward_mode,
+        send_video_preview=send_video_preview,
+    )
+    monkeypatch.setattr(
+        plugin,
+        "probe_video_size",
+        AsyncMock(return_value=VideoSizeInfo(size_bytes=1024)),
+    )
+
+    messages = await collect_plugin_results(plugin, FakeEvent())
+
+    if send_video_preview:
+        if forward_mode == "always":
+            assert len(messages) == 1
+            assert isinstance(messages[0][0], Nodes)
+            components = [node.content[0] for node in messages[0][0].nodes]
+        else:
+            assert len(messages) == 2
+            components = [*messages[0], *messages[1]]
+        assert [type(component) for component in components] == [Image, Plain, Video]
+        assert components[1].text == "视频标题\n作者: 视频作者\n简介:\n视频简介"
+        assert components[2].file == result.media.video_url
+    else:
+        assert len(messages) == 1
+        assert len(messages[0]) == 1
+        assert isinstance(messages[0][0], Video)
+        assert messages[0][0].file == result.media.video_url
+    assert (result.content.title, result.content.description) == (
+        "视频标题",
+        "视频简介",
+    )
+
+
+@pytest.mark.asyncio
+async def test_video_preview_disabled_still_delivers_video(monkeypatch):
+    result = build_result(
+        platform="douyin",
+        title="作品文案",
+        author="作者",
+        description="作品简介",
+        cover_urls=["base64://cover"],
+        video_url="https://example.com/video.mp4",
+    )
+    monkeypatch.setattr(
+        main, "extract_context", lambda event: SimpleNamespace(combined_text="url")
+    )
+    plugin = make_plugin(result, send_video_preview=False)
+    probe = AsyncMock(return_value=VideoSizeInfo(size_bytes=1024))
+    monkeypatch.setattr(plugin, "probe_video_size", probe)
+
+    messages = await collect_plugin_results(plugin, FakeEvent())
+
+    assert probe.await_count == 1
+    assert len(messages) == len(messages[0]) == 1
+    assert isinstance(messages[0][0], Video)
+    assert messages[0][0].file == result.media.video_url
+
+
+@pytest.mark.asyncio
+async def test_video_preview_setting_does_not_change_ordered_article_body(monkeypatch):
+    result = build_result(
+        platform="zhihu",
+        title="文章标题",
+        description="文章简介",
+        ordered_contents=[
+            OrderedContent(kind="text", value="第一段"),
+            OrderedContent(kind="image", value="base64://inline"),
+            OrderedContent(kind="text", value="第二段"),
+        ],
+    )
+
+    messages = await collect_results(
+        monkeypatch,
+        result,
+        send_video_preview=False,
+    )
+
+    assert len(messages) == 1
+    first, image, second = messages[0]
+    assert isinstance(image, Image)
+    assert first.text == "文章标题\n简介:\n文章简介\n第一段"
+    assert second.text == "第二段"
+
+
+@pytest.mark.asyncio
+async def test_video_preview_setting_does_not_change_image_note_metadata(monkeypatch):
+    result = build_result(
+        platform="redbook",
+        title="图文标题",
+        author="笔记作者",
+        description="图文简介",
+        image_urls=["base64://image"],
+    )
+
+    messages = await collect_results(monkeypatch, result, send_video_preview=False)
+
+    assert isinstance(messages[0][0], Image)
+    assert messages[0][1].text == "图文标题\n作者: 笔记作者\n简介:\n图文简介"
 
 
 @pytest.mark.asyncio

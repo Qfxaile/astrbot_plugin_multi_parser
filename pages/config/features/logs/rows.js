@@ -15,6 +15,11 @@ export function logRow(row, platformName, showDetails) {
   const { primary, secondary } = sourceLabels(row);
   const source = element("div", { title: row.umo || secondary });
   source.append(line(primary), line(secondary, "logs-secondary"));
+  const sender = element("div", { title: row.sender_name || row.sender_id || "" });
+  sender.append(line(row.sender_id || row.sender_name || "未记录"));
+  if (row.sender_name && row.sender_name !== row.sender_id) {
+    sender.append(line(row.sender_name, "logs-secondary"));
+  }
   const timestamp = element("time", { datetime: row.time || "", title: row.time || "" });
   timestamp.append(line(date), line(time, "logs-secondary"));
 
@@ -34,7 +39,9 @@ export function logRow(row, platformName, showDetails) {
   const cells = {
     time: timestamp,
     source,
+    sender,
     platform: line(platformName(row.platform) || "—"),
+    "content-type": line(row.content_type || "未记录", row.content_type ? "" : "logs-secondary"),
     link: links,
     status: outcome,
     duration: line(formatDuration(row.duration_ms), "logs-duration", `${row.duration_ms ?? 0} ms`),
@@ -65,6 +72,9 @@ export function createLogDetails(platformName) {
       ["来源会话", `${primary} · ${secondary}`],
       ["会话标识 (UMO)", row.umo || "未记录"],
       ["解析平台", platformName(row.platform) || "—"],
+      ["发送人标识", row.sender_id || "未记录"],
+      ["发送人名称", row.sender_name || "未记录"],
+      ["内容类型", row.content_type || "未记录"],
       ["结果", row.result || STATUS_LABELS[row.status] || "未知"],
       ["耗时", `${row.duration_ms ?? 0} ms`],
       ["解析链接", (row.links || []).map(logLink)],

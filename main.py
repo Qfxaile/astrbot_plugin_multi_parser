@@ -58,6 +58,12 @@ class MultiParserPlugin(Star):
                 "读取或保存多平台解析 WebUI 设置（包含明文凭据）",
             )
             context.register_web_api(
+                f"/{PLUGIN_NAME}/platform-login",
+                self._web_platform_login_api,
+                ["POST"],
+                "管理平台配置页扫码登录",
+            )
+            context.register_web_api(
                 f"/{PLUGIN_NAME}/qq-groups",
                 self._web_qq_groups_api,
                 ["POST"],
@@ -74,6 +80,18 @@ class MultiParserPlugin(Star):
                 self._web_logs_api,
                 ["POST"],
                 "读取插件解析运行日志",
+            )
+            context.register_web_api(
+                f"/{PLUGIN_NAME}/logs/export",
+                self._web_logs_export_api,
+                ["POST"],
+                "导出插件解析运行日志",
+            )
+            context.register_web_api(
+                f"/{PLUGIN_NAME}/logs/download",
+                self._web_logs_download_api,
+                ["GET"],
+                "流式下载插件解析运行日志",
             )
             context.register_web_api(
                 f"/{PLUGIN_NAME}/about",
@@ -109,6 +127,9 @@ class MultiParserPlugin(Star):
         source="",
         umo="",
         group_id="",
+        sender_id="",
+        sender_name="",
+        content_type="",
         links="",
         result="",
         error_reason="",
@@ -122,6 +143,9 @@ class MultiParserPlugin(Star):
             source=source,
             umo=umo,
             group_id=group_id,
+            sender_id=sender_id,
+            sender_name=sender_name,
+            content_type=content_type,
             links=links,
             result=result,
             error_reason=error_reason,
@@ -312,6 +336,45 @@ class MultiParserPlugin(Star):
             logger.warning(f"WebUI 设置保存失败: {type(exc).__name__}")
             return web.error_response("设置保存失败，请重试。", status_code=500)
 
+    async def _web_platform_login_api(self):
+        """启动、查询或取消平台配置页中的扫码登录。"""
+        try:
+            payload = await web.request.json()
+        except Exception:
+            return web.error_response("请求内容格式无效", status_code=400)
+        if not isinstance(payload, dict):
+            return web.error_response("请求内容格式无效", status_code=400)
+        platform = payload.get("platform")
+        action = payload.get("action")
+        if not isinstance(platform, str) or not isinstance(action, str):
+            return web.error_response("缺少有效的平台或操作", status_code=400)
+        try:
+            if action == "start":
+                data = await self._authentication_service().start_web_login(platform)
+            elif action == "status":
+                include_qr = payload.get("include_qr", False)
+                if not isinstance(include_qr, bool):
+                    return web.error_response(
+                        "include_qr 必须是布尔值", status_code=400
+                    )
+                data = self._authentication_service().web_login_status(
+                    platform, include_qr=include_qr
+                )
+            elif action == "cancel":
+                data = await self._authentication_service().cancel_web_login(platform)
+            else:
+                return web.error_response("不支持的登录操作", status_code=400)
+        except ValueError as exc:
+            return web.error_response(str(exc), status_code=409)
+        except Exception as exc:
+            logger.warning(f"WebUI 平台扫码登录失败: {type(exc).__name__}")
+            return web.error_response(
+                "无法启动平台扫码登录，请稍后重试。", status_code=502
+            )
+        return web.json_response(
+            {"status": "ok", "data": data}, headers={"Cache-Control": "no-store"}
+        )
+
     def _web_chat_providers(self) -> list[dict[str, str]]:
         """仅向设置表单公开当前实例已加载聊天模型的 ID 和名称。"""
         providers = []
@@ -379,6 +442,59 @@ class MultiParserPlugin(Star):
             )
         return web.json_response(
             {"status": "ok", "data": data}, headers={"Cache-Control": "no-store"}
+        )
+
+    async def _web_logs_export_api(self):
+        """导出当前筛选条件匹配的全部插件解析日志。"""
+        payload = await web.request.json()
+        try:
+            export = await self._services.observability.export_logs(
+                payload if isinstance(payload, dict) else None,
+                cursor=payload.get("cursor") if isinstance(payload, dict) else None,
+            )
+        except Exception:
+            logger.exception("导出插件 SQLite 解析日志失败")
+            return web.error_response(
+                "插件解析日志导出失败，请检查 AstrBot 服务日志。", status_code=500
+            )
+        return web.json_response(
+            {"status": "ok", "data": export},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def _web_logs_download_api(self):
+        """以 CSV 附件响应分批生成的完整筛选日志。"""
+        filters = {
+            key: web.request.query.get(key, "")
+            for key in (
+                "start",
+                "end",
+                "source",
+                "platform",
+                "content_type",
+                "status",
+                "query",
+            )
+        }
+
+        async def csv_chunks():
+            try:
+                async for chunk in self._services.observability.export_logs_stream(
+                    filters
+                ):
+                    yield chunk
+            except Exception:
+                logger.exception("流式导出插件 SQLite 解析日志失败")
+                raise
+
+        return web.stream_response(
+            csv_chunks(),
+            content_type="text/csv; charset=utf-8",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": 'attachment; filename="plugin-parse-logs.csv"',
+                "X-Content-Type-Options": "nosniff",
+            },
         )
 
     async def _web_about_api(self):

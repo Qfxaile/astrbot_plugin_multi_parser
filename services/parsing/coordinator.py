@@ -33,6 +33,9 @@ class ParseRuntime(Protocol):
         source: str = "",
         umo: str = "",
         group_id: str = "",
+        sender_id: str = "",
+        sender_name: str = "",
+        content_type: str = "",
         links: str = "",
         result: str = "",
         error_reason: str = "",
@@ -251,6 +254,7 @@ class ParseCoordinator:
                         **_parse_log_context(
                             event,
                             context,
+                            _content_type_label(result) if result is not None else "",
                             {
                                 "success": "解析成功",
                                 "failure": "解析失败",
@@ -264,11 +268,12 @@ class ParseCoordinator:
 def _parse_log_context(
     event: AstrMessageEvent,
     context: ParseContext,
+    content_type: str,
     result: str,
     *,
     error_reason: str = "",
 ) -> dict[str, str]:
-    """只采集定位解析来源所需的会话身份，群 ID 与 AstrBot UMO 分开保存。"""
+    """采集解析来源、发送人和会话身份，群 ID 与 AstrBot UMO 分开保存。"""
     adapter = EventIdentity.platform_name(event) or "未知适配器"
     try:
         chat_type = "私聊" if event.is_private_chat() else "群聊"
@@ -282,11 +287,30 @@ def _parse_log_context(
         group_id = str(event.get_group_id() or "") if chat_type == "群聊" else ""
     except Exception:
         group_id = ""
+    sender_name, sender_id = EventIdentity.sender_identity(event)
     return {
         "source": f"{adapter} · {chat_type}",
         "umo": umo,
         "group_id": group_id,
+        "sender_id": sender_id if sender_id != "0" else "",
+        "sender_name": sender_name,
+        "content_type": content_type,
         "links": context.combined_text,
         "result": result,
         "error_reason": error_reason,
     }
+
+
+def _content_type_label(result: ParseResult) -> str:
+    """按统一解析结果中的主要媒体给日志生成稳定的粗粒度类型。"""
+    if result.content.content_type:
+        return result.content.content_type
+    if result.media.video_url:
+        return "视频"
+    if result.ordered_image_references:
+        return "图文"
+    if result.content.title or result.content.author or result.content.description:
+        return "文章"
+    if result.visible_text_lines:
+        return "文本"
+    return "未知"

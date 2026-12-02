@@ -7,7 +7,7 @@
 <p align="center">自动识别聊天消息中的内容链接，并发送作品信息、图文、视频或音频。</p>
 
 <p align="center">
-  <a href="https://github.com/Qfxaile/astrbot_plugin_multi_parser/releases"><img src="https://img.shields.io/badge/version-v2.0.0-2f6f5e" alt="Version v2.0.0"></a>
+  <a href="https://github.com/Qfxaile/astrbot_plugin_multi_parser/releases"><img src="https://img.shields.io/badge/version-v2.1.0-2f6f5e" alt="Version v2.1.0"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-%3E%3D3.10-3776ab" alt="Python 3.10+"></a>
   <a href="https://astrbot.app/"><img src="https://img.shields.io/badge/AstrBot-plugin-4c78a8" alt="AstrBot Plugin"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f6f5e" alt="MIT License"></a>
@@ -98,7 +98,7 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 
 ## 配置
 
-基础配置可在 AstrBot 插件配置页面修改。插件管理中的「平台配置」页面提供平台侧栏、平台启用开关、解析类型细分开关及 Cookies 编辑；开关变更立即生效，凭据输入框按 Enter 保存。解析类型设置只存于插件数据，不会出现在原生配置表单中。平台详情和凭据设置作用于当前 AstrBot 实例。
+基础配置可在 AstrBot 插件配置页面修改。插件管理中的「平台配置」页面提供平台侧栏、平台启用开关、解析类型细分开关及 Cookies 编辑；支持扫码登录的平台也可直接在对应详情中登录。开关变更立即生效，凭据输入框按 Enter 保存。解析类型设置只存于插件数据，不会出现在原生配置表单中。平台详情和凭据设置作用于当前 AstrBot 实例。
 
 插件设置页也可以管理现有的原生配置，保存后立即用于后续操作。
 
@@ -109,7 +109,7 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 | 黑白名单 | 使用统一模式，按群聊或所有私聊配置平台和解析类型；支持实时生效的规则模板 |
 | 网络设置 | 请求与视频大小检查超时、图片下载并发、HTTP/HTTPS 代理地址和逐平台代理开关 |
 | 工作台 | 解析、发送、失败与 AI 总结 Token 概览，可切换时间范围并查看逐日数值 |
-| 插件日志 | 分页查看全部自动解析记录，支持按时间、来源、平台和结果筛选，也可搜索群 ID 或 UMO |
+| 插件日志 | 分页查看全部自动解析记录，显示发送人标识、名称和内容类型；可按时间、来源、平台、内容类型和结果筛选，搜索群 ID、UMO、发送人标识或名称、链接或错误，并分批写入文件导出当前筛选的全部记录 |
 | 关于 | 当前安装版本、作者和可折叠的版本更新记录；可复制仓库地址到浏览器打开 |
 
 开关和下拉框改动后自动保存，文本与数字输入框按 Enter 保存，提示词用 Shift + Enter 换行。使用平台代理时，先填写代理地址再开启对应平台。
@@ -118,7 +118,7 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 
 工作台统计、插件解析日志及 AI 总结 Token 用量在后台写入 AstrBot 插件数据目录中的 SQLite，不阻塞解析和投递。插件正常卸载时等待已排队的数据写完；已写入的数据在重载或重启后保留，不设日志条数或统计时间上限。工作台默认展示近 14 天，也可查看今天、近 7 天、近 30 天或全部时间。发送数按产生投递的解析结果计数，不按消息条数计数；交由 AstrBot 发送的消息不代表客户端已签收。Token 统计仅覆盖插件的 AI 总结调用，不包括 AstrBot 主对话及按需阅读工具调用。Provider 返回用量信息时记录精确值，否则按提示词和总结文本字符数估算，图片 Token 不纳入估算。
 
-插件日志仅在 AstrBot 管理界面展示，由 SQLite 筛选和分页，时间按记录时的服务器本地时间显示。新记录可区分适配器实例、群聊和私聊；列表展示可用的群 ID，详情展示完整 AstrBot 会话标识（UMO）、解析平台、最多 3 条脱敏候选链接、结果、耗时与错误原因。日志不保存消息正文或独立发送者字段；UMO 本身可能包含群或用户标识，请勿直接公开日志。新记录剔除 URL 凭据与片段，并隐藏所有查询参数值。升级保留旧记录，原来没有保存的群 ID 和 UMO 不会补填。
+插件日志仅在 AstrBot 管理界面展示，由 SQLite 筛选和分页，时间按记录时的服务器本地时间显示。新记录可区分适配器实例、群聊和私聊，并记录发送人标识、显示名与内容类型（视频、图文、文章、文本或未知）；列表优先显示发送人标识，并在有名称时同时显示，详情展示完整 AstrBot 会话标识（UMO）、解析平台、最多 3 条脱敏候选链接、结果、耗时与错误原因。日志不保存消息正文；UMO 和发送人标识可能包含群或用户身份信息，请勿直接公开日志。新记录剔除 URL 凭据与片段，并隐藏所有查询参数值。导出文件为 UTF-8 CSV，按批次写入文件并包含当前筛选条件匹配的全部记录；需使用支持浏览器文件写入 API 的浏览器。升级保留旧记录，原来没有保存的群 ID、UMO、发送人和内容类型不会补填。
 
 ### 按解析类型管理黑白名单
 
@@ -143,6 +143,7 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 | --- | --- | --- |
 | `parse_mode` | `auto` | `auto` 自动展开，`tool` 允许 AI 按需读取分享 |
 | `platform_switches` | 十二个平台启用，Pixiv 关闭 | 分别控制各平台的解析器；Pixiv 需显式开启 |
+| `send_video_preview` | `true` | 可直发视频前是否先发送封面、标题、简介和作者等预览内容 |
 | `filter_output_links` | `false` | 替换解析结果中的网页链接，不修改用户原消息 |
 | `filtered_link_text` | `[详细内容请打开原链接查看]` | 链接过滤后的替换文案 |
 | `enable_conversation_history` | `false` | 是否将解析结果写入当前 AstrBot LLM 会话 |
@@ -159,6 +160,8 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 | `request_timeout_seconds` | `30` | 平台页面和接口请求超时，单位为秒 |
 | `image_download_concurrency` | `4` | 并发图片下载数，范围为 `1`～`16` |
 | `enable_parse_reaction` | `true` | OneBot v11 识别链接后添加表情回应 |
+
+插件 WebUI 的「发送方式 → 消息内容与回应」提供「发送视频预览」开关。关闭后，可直发的视频不再先发送封面、标题、简介和作者等预览内容，而是直接投递视频。视频无法直发时继续使用原有回退方式，图文和文章等非视频内容不受影响。AI 总结、会话记录和 AI 按需读取仍使用完整解析结果。
 
 开启图文会话记录后，新写入的用户消息包含原分享和按顺序排列的图片，助手消息保存解析文字。升级不会改写旧会话。若历史中的助手图片仍触发模型错误，可新建会话后重新分享。
 
@@ -179,6 +182,7 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 | 配置项 | 默认值 | 作用 |
 | --- | --- | --- |
 | `send_video_by_url` | `true` | 通过远程 URL 发送视频 |
+| `bilibili_video_quality` | `360P` | B站视频目标清晰度；较高清晰度受账号权限和视频可用档位限制，不可用时自动尝试较低档位 |
 | `max_video_size_mb` | `50` | 视频直发上限；小于等于 `0` 表示不限制 |
 | `video_over_limit_action` | `direct_link` | 超限或发送失败时仅提示、发送直链或尝试发送群文件 |
 | `allow_unknown_video_size` | `false` | 大小未知时是否仍尝试直发 |
@@ -191,7 +195,7 @@ git clone https://github.com/Qfxaile/astrbot_plugin_multi_parser.git astrbot_plu
 | 配置项 | 是否必需 | 说明 |
 | --- | :---: | --- |
 | `cookies.bilibili_cookies` | 是 | 用于 B站内容解析 |
-| `cookies.douyin_cookies` | 否 | 二维码登录暂不可用，可手工填写 |
+| `cookies.douyin_cookies` | 否 | 用于需要登录态的抖音内容解析 |
 | `cookies.redbook_cookies` | 否 | 提高部分内容或无水印资源的可用性 |
 | `cookies.tieba_cookies` | 是 | 用于贴吧内容解析 |
 | `cookies.weibo_cookies` | 否 | 用于需要登录态的微博页面 |
@@ -220,7 +224,7 @@ Pixiv 仅解析匿名可访问的公开插画作品，不需要 Cookie；动图�
 
 ## 登录管理
 
-登录、退出和取消命令仅允许 AstrBot 管理员在私聊中使用，平台名必须使用中文。
+登录、退出和取消命令仅允许 AstrBot 管理员在私聊中使用，平台名必须使用中文。支持扫码登录的平台也可从插件 WebUI「平台配置」页面发起登录。
 登录状态命令允许管理员在私聊或群聊中使用。
 
 ```text
@@ -235,13 +239,13 @@ Pixiv 仅解析匿名可访问的公开插画作品，不需要 Cookie；动图�
 | 平台 | 扫码客户端 | 当前状态 |
 | --- | --- | --- |
 | B站 | 哔哩哔哩 App | 可用 |
-| 抖音 | 抖音 App | 获取 Cookie 暂未实现，请手工配置 |
-| 小红书 | 小红书 App | 获取 Cookie 暂未实现，请手工配置 |
+| 抖音 | 抖音 App | 可用 |
+| 小红书 | 小红书 App | 可用 |
 | 贴吧 | 百度 App | 可用，可能触发百度风控 |
 | 微博 | 微博 App | 可用，仅保存微博域 `SUB` |
 | 微信 | 微信 | 可用，授权腾讯元宝以解析视频号短链 |
 | 小黑盒 | 小黑盒 App | 可用，使用官网原生二维码接口 |
-| 知乎 | 知乎 App | 获取 Cookie 暂未实现，请手工配置 |
+| 知乎 | 知乎 App | 可用 |
 
 登录成功后，凭据会写入对应配置项，并返回当前账号的昵称和 UID；仅能可靠取得 UID 的平台只显示 UID。登录状态会实时查询已配置凭据对应的账号，平台接口或网络异常时显示“用户信息获取失败”，不会输出 Cookie。二维码过期、取消登录或插件卸载时会清理临时会话；同一平台同一时间只允许一个登录流程。
 

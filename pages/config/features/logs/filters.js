@@ -11,13 +11,14 @@ export function createLogFilters(platformName, values, onChange) {
   datesInputs.append(start, element("span", { "aria-hidden": "true" }, "至"), end);
   dates.append(element("legend", {}, "日期范围"), datesInputs);
 
-  const query = element("input", { id: "logs-query", class: "input", type: "search", placeholder: "群 ID、UMO、链接或错误" });
+  const query = element("input", { id: "logs-query", class: "input", type: "search", placeholder: "群 ID、UMO、发送人、链接或错误" });
   query.value = values.query || "";
   const source = selectFilter("source", "来源", "全部来源", values, update);
   const platform = selectFilter("platform", "平台", "全部平台", values, update);
+  const contentType = selectFilter("content_type", "内容类型", "全部类型", values, update);
   const status = selectFilter("status", "结果", "全部结果", values, update);
   status.setChoices(Object.entries(STATUS_LABELS));
-  filters.append(dates, labeled("关键词", query), source.field, platform.field, status.field);
+  filters.append(dates, labeled("关键词", query), source.field, platform.field, contentType.field, status.field);
 
   const count = element("div", { class: "logs-counts", role: "status" });
   const reset = logButton("rotate-ccw", "重置筛选");
@@ -25,7 +26,7 @@ export function createLogFilters(platformName, values, onChange) {
   summary.append(count, reset);
   toolbar.append(filters, summary);
 
-  const controls = { start, end, query, source: source.control, platform: platform.control, status: status.control };
+  const controls = { start, end, query, source: source.control, platform: platform.control, content_type: contentType.control, status: status.control };
   start.addEventListener("change", update);
   end.addEventListener("change", update);
   query.addEventListener("input", update);
@@ -43,6 +44,7 @@ export function createLogFilters(platformName, values, onChange) {
   function setOptions(data) {
     source.setChoices(options(data.sources));
     platform.setChoices(options(data.platforms, platformName));
+    contentType.setChoices(options(data.content_types));
   }
 
   reset.disabled = !Object.values(values).some(Boolean);

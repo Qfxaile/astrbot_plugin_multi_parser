@@ -1,6 +1,7 @@
 """协调管理员私聊中的平台登录、取消和凭据持久化。"""
 
 import asyncio
+from base64 import b64encode
 from collections.abc import Callable, Mapping
 from functools import partial
 
@@ -55,6 +56,8 @@ class AuthenticationService:
         }
         self._sessions = LoginSessionRegistry()
         self._poller = QRLoginPoller(self.POLL_INTERVAL_SECONDS)
+        self._web_login_states: dict[str, dict[str, str]] = {}
+        self._web_login_tasks: dict[str, asyncio.Task] = {}
         self._status_service = LoginStatusService(
             self.cookie_store,
             self._provider_factories,
@@ -143,6 +146,155 @@ class AuthenticationService:
             await provider.close()
             await self._sessions.remove(platform_name, attempt)
 
+    async def start_web_login(self, platform_name: str) -> dict[str, str]:
+        """为平台配置页创建扫码会话并返回不含平台会话密钥的二维码。"""
+        provider_factory = self._provider_factories.get(platform_name)
+        if provider_factory is None:
+            raise ValueError(self._unsupported_platform_message(platform_name))
+
+        provider = provider_factory()
+        attempt = LoginAttempt(
+            session_id=f"webui:{platform_name}",
+            provider=provider,
+            cancel_event=asyncio.Event(),
+        )
+        if not await self._sessions.register(platform_name, attempt):
+            await provider.close()
+            raise ValueError(
+                f"{platform_name}已有登录流程正在进行，请先取消或等待结束。"
+            )
+
+        handed_off = False
+        try:
+            challenge = await provider.create_qr_challenge()
+            is_current = await self._sessions.is_current(platform_name, attempt)
+            if not is_current:
+                raise ValueError("登录会话已结束，请重新发起登录。")
+            if attempt.cancel_event.is_set():
+                state = {
+                    "platform": platform_name,
+                    "status": "cancelled",
+                    "message": "登录已取消。",
+                }
+                self._web_login_states[platform_name] = state
+                return dict(state)
+
+            state = {
+                "platform": platform_name,
+                "status": "waiting",
+                "message": "请使用对应平台客户端扫描二维码并确认登录。",
+                "qr": (
+                    f"data:{challenge.image_mime_type};base64,"
+                    f"{b64encode(challenge.image_bytes).decode('ascii')}"
+                ),
+            }
+            self._web_login_states[platform_name] = state
+            self._web_login_tasks[platform_name] = asyncio.create_task(
+                self._finish_web_login(platform_name, provider, challenge, attempt)
+            )
+            handed_off = True
+            return dict(state)
+        finally:
+            if not handed_off:
+                try:
+                    await provider.close()
+                finally:
+                    await self._sessions.remove(platform_name, attempt)
+
+    def web_login_status(
+        self, platform_name: str, *, include_qr: bool = False
+    ) -> dict[str, str]:
+        """返回平台配置页当前扫码会话的展示状态。"""
+        state = self._web_login_states.get(
+            platform_name,
+            {"platform": platform_name, "status": "idle", "message": ""},
+        )
+        response = dict(state)
+        if not include_qr:
+            response.pop("qr", None)
+        return response
+
+    async def cancel_web_login(self, platform_name: str) -> dict[str, str]:
+        """取消平台配置页发起的扫码会话。"""
+        state = self._web_login_states.get(platform_name)
+        if state is None or state["status"] not in {"waiting", "scanned"}:
+            return self.web_login_status(platform_name)
+        attempt = await self._sessions.cancel_platform(platform_name)
+        if state["status"] not in {"waiting", "scanned"}:
+            return self.web_login_status(platform_name)
+        state.pop("qr", None)
+        state.update(status="cancelled", message="登录已取消。")
+        task = self._web_login_tasks.get(platform_name)
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if attempt is not None and await self._sessions.is_current(
+            platform_name, attempt
+        ):
+            try:
+                await attempt.provider.close()
+            finally:
+                await self._sessions.remove(platform_name, attempt)
+        return dict(state)
+
+    async def _finish_web_login(
+        self, platform_name, provider, challenge, attempt
+    ) -> None:
+        state = self._web_login_states[platform_name]
+
+        async def scanned() -> None:
+            state.update(status="scanned", message="二维码已扫描，请在手机上确认登录。")
+
+        try:
+            result = await self._poller.poll(
+                None,
+                provider,
+                challenge,
+                attempt.cancel_event,
+                on_scanned=scanned,
+            )
+            if result is None:
+                state.update(status="cancelled", message="登录已取消。")
+            elif result.state == LoginPollState.SUCCESS:
+                if not await self._sessions.is_current(platform_name, attempt):
+                    state.update(status="cancelled", message="登录已取消。")
+                    return
+                user = await self._get_current_user(provider, result.cookie_header)
+                is_current = await self._sessions.is_current(platform_name, attempt)
+                if attempt.cancel_event.is_set() or not is_current:
+                    state.update(status="cancelled", message="登录已取消。")
+                    return
+                self._save_cookie(provider.cookie_config_key, result.cookie_header)
+                message = f"{platform_name}登录成功，Cookies 已保存。"
+                if user is not None:
+                    message += f"当前用户：{self._format_user(user)}。"
+                else:
+                    message += "当前用户信息获取失败。"
+                state.update(status="success", message=message)
+            else:
+                state.update(
+                    status="expired",
+                    message=self._expired_message(provider),
+                )
+        except PlatformLoginError as exc:
+            state.update(
+                status="error",
+                message=self._format_login_error(platform_name, exc),
+            )
+        except Exception:
+            state.update(
+                status="error",
+                message=self._format_login_error(
+                    platform_name, "登录流程异常，请稍后重试。"
+                ),
+            )
+        finally:
+            state.pop("qr", None)
+            await provider.close()
+            await self._sessions.remove(platform_name, attempt)
+            if self._web_login_tasks.get(platform_name) is asyncio.current_task():
+                self._web_login_tasks.pop(platform_name, None)
+
     async def cancel(self, event: AstrMessageEvent) -> str:
         """取消当前管理员私聊发起的登录流程。"""
         session_id = self._session_id(event)
@@ -178,6 +330,12 @@ class AuthenticationService:
         attempts = await self._sessions.drain()
         for attempt in attempts:
             attempt.cancel_event.set()
+        tasks = list(self._web_login_tasks.values())
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        for attempt in attempts:
             await attempt.provider.close()
 
     def _save_cookie(self, cookie_key: str, cookie_header: str) -> None:

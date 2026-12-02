@@ -10,7 +10,7 @@
 
 - 在本仓库进行开发、修复、重构、代码审查、配置调整、测试维护、依赖变更、版本处理或项目文档维护时，Codex 必须主动调用 `$astrbot-multi-parser-development-guide`，无需等待用户显式点名。
 - 项目 Skill 位于 `.agents/skills/astrbot-multi-parser-development-guide/SKILL.md`；开始工作前完整读取，并按其流程检查当前代码事实、复用入口、验证范围和文档同步要求。
-- Skill 只补充执行流程，不得覆盖用户要求、上级指令或本文件中的项目事实；发生冲突时遵循优先级更高的规则。
+- Skill 只补充 AI 执行流程，不得覆盖用户要求、上级指令或本文件中的项目事实；项目事实文档的同步范围以本指南为准。即使 Skill 中存在相反的事实同步要求，也只有 AI 查找、实现、验证和交付流程变化时才更新 Skill。
 
 ## 项目概览
 
@@ -52,7 +52,7 @@ uv run ruff check .
 | 需求 | 首选位置 |
 | --- | --- |
 | 插件注册、事件入口 | `main.py`；插件级服务装配由 `services/composition/container.py` 的 `ServiceContainer` 负责 |
-| 解析结果和上下文契约 | `core/contracts/`；`ContentDocument`、`MediaBundle`、`ParseDiagnostics` 分别提供内容、媒体和诊断领域视图；所有平台源码已迁移生产读取/写入到领域视图；京东、淘宝、拼多多仍保留源码且不注册；`ParseResult.visible_text_lines`、`ParseResult.ordered_image_references` 提供后处理视图 |
+| 解析结果和上下文契约 | `core/contracts/`；`ContentDocument`、`MediaBundle`、`ParseDiagnostics` 分别提供内容、媒体和诊断领域视图，`ContentDocument.content_type` 可保留解析器明确识别的内容类型；所有平台源码已迁移生产读取/写入到领域视图；京东、淘宝、拼多多仍保留源码且不注册；`ParseResult.visible_text_lines`、`ParseResult.ordered_image_references` 提供后处理视图 |
 | 登录契约、登录 HTTP 基类和二维码渲染 | `core/platform_login.py` |
 | 安全 HTTP、可信 URL、Cookie、平台代理、商品网页元数据、媒体和渲染 | `core/http.py`、`core/webpage.py`、`core/product_metadata.py`、`core/media/operations.py`、`core/rendering/result_renderer.py`；`ParseResultRenderer` 负责结果到消息组件的转换 |
 | 配置类型读取与平台开关 | `core/settings/values.py`；基础设施和服务不得重复实现配置类型转换 |
@@ -62,14 +62,14 @@ uv run ruff check .
 | 平台清单及解析器、登录适配器对应关系 | `platforms/registry.py` |
 | 配置读取和解析器创建 | `services/composition/configuration.py` |
 | WebUI 配置分组、提交校验和持久化 | `services/settings/native_fields.py` 声明原生字段白名单并复用 Schema，`services/settings/service.py` 负责保存与运行时更新 |
-| 插件 WebUI 界面 | `pages/config/app.js` 协调标签页和请求；`pages/config/features/` 按平台、设置、名单、工作台、日志和关于页面拆分功能模块；`shared/` 保存通用控件与图标，`styles/` 保存统一设计样式 |
+| 插件 WebUI 界面 | `pages/config/app.js` 协调标签页和请求；`pages/config/features/` 按平台、设置、名单、工作台、日志和关于页面拆分功能模块；`pages/config/features/platforms/panel.js` 展示平台注册的扫码登录入口并调用认证 API；`shared/` 保存通用控件与图标，`styles/` 保存统一设计样式 |
 | 登录编排、二维码轮询、登录状态、会话互斥与取消、凭据持久化和文案 | `services/authentication/service.py`、`services/authentication/polling.py`、`services/authentication/status.py`、`services/authentication/sessions.py`、`services/authentication/cookie_store.py`、`services/authentication/messages.py` |
 | 消息上下文、分享卡片、自动解析编排、文本处理和投递 | `services/message_context.py`、`services/share_card.py`、`services/parsing/coordinator.py`、`services/text_processing.py`、`services/delivery/service.py` |
 | 投递策略、内容组装、链接过滤、直链投递、事件身份和 OneBot 适配 | `services/delivery/policy.py`、`services/content_assembly.py`、`services/link_filter.py`、`services/delivery/forward_links.py`、`services/event_identity.py`、`services/onebot_*.py` |
 | 合并转发编排与 OneBot 昵称缓存 | `services/delivery/forward.py`、`services/delivery/onebot_identity.py` |
 | 按需阅读与请求级工具 | `services/parsing/share_tool.py`；`parse_mode=tool` 时从当前或被引用的消息取得分享，按图序读取媒体 |
 | LLM 会话历史写入与媒体序列化 | `services/conversation/history.py` |
-| 插件解析运行日志、按日统计与 AI Token 用量 | `services/observability.py` 异步持久化至 AstrBot 插件数据目录中的 SQLite；日志详情保留群 ID、会话 UMO、脱敏候选链接及运行结果，不保存原消息正文 |
+| 插件解析运行日志、按日统计与 AI Token 用量 | `services/observability.py` 异步持久化至 AstrBot 插件数据目录中的 SQLite；日志详情保留群 ID、会话 UMO、发送人标识与显示名、内容类型、脱敏候选链接及运行结果，不保存原消息正文；支持按筛选条件导出全部匹配日志 |
 | AI 总结、Provider 选择和多模态输入 | `services/summary/service.py`、`services/summary/provider.py` |
 | 视频大小探测、发送和回退策略 | `services/delivery/video.py`、`services/delivery/video_delivery.py`、`services/delivery/video_fallback.py` |
 | QQ 群聊目录 | `services/settings/group_directory.py`；按实例查询 OneBot 群列表或读取 QQ 官方已观测群聊，仅返回群 ID、UMO 和名称 |
@@ -114,9 +114,10 @@ uv run ruff check .
 - 登录适配器复用 `HTTPPlatformLoginProvider`、`read_login_response_body` 和公共二维码渲染；可信域、Cookie 值及 CookieJar 白名单序列化复用 `core/http.py`。
 - 平台解析器或登录适配器的增删与顺序只在 `platforms/registry.py` 声明，配置和认证服务从注册表装配，不维护平行清单。
 - 公开 API 和关键异步入口使用准确的中文文档字符串。注释解释边界、顺序、并发和降级原因，不逐行复述代码。
-- 原生插件配置变化同步 `_conf_schema.json`、README 和测试；插件 WebUI 专属配置使用独立持久化，不加入原生配置 Schema。并检查 `services/composition/configuration.py` 是否需要调整；注册表已经提供所需装配语义时不要制造无意义改动。
+- 原生插件配置变化同步 `_conf_schema.json`、README 和测试；插件 WebUI 专属配置使用独立持久化，不加入原生配置 Schema。B站视频清晰度由 `bilibili_video_quality` 原生配置控制，在 `platforms/bilibili/video.py` 消费并由 `services/settings/native_fields.py` 开放到 WebUI。并检查 `services/composition/configuration.py` 是否需要调整；注册表已经提供所需装配语义时不要制造无意义改动。
+- 自动解析用一个开关控制可直发视频前是否发送预览内容，默认开启；关闭时跳过封面、标题、简介、作者等预览，直接投递视频。无法直发视频时继续原有回退策略，图文、文章等非视频内容不受该开关影响。解析结果保持完整，AI 总结、会话历史和按需阅读照常使用原始结果。
 - 名单规则只限制平台和解析类型，不修改解析后的媒体或文本。QQ 群按实例和原生群 ID 匹配，其他群用完整 UMO，所有私聊共用一份名单项。全局模式为关闭、黑名单或白名单：关闭时名单不生效；黑名单仅禁止名单项中勾选的解析类型；白名单仅允许名单项中勾选的类型，名单外会话全部禁止解析。模式切换即时生效，只切换规则解释，不改写模板或名单项数据，也不要求确认。规则模板可被多个名单项实时引用；单独编辑名单项时复制模板规则并与模板解除关联。默认模板及全部、仅视频、仅图文预设均属于插件 WebUI 配置，不进入 `_conf_schema.json`。自动解析与 AI 工具均在匹配和解析期间施加限制，投递前复位。
-- 工作台与插件日志只展示插件自动解析运行记录，不拦截或读取 AstrBot 全局日志；解析日志、每日统计和 AI Token 用量通过后台任务持久化到插件数据目录的 SQLite，解析和总结不等待写入，插件正常卸载时等待落库，不设日志条数或统计时间上限。工作台默认近 14 天，支持今天、近 7 天、近 14 天、近 30 天及全部时间。日志只在管理界面提供，包含来源类型、原始会话 UMO、群 ID、平台、脱敏候选链接、结果、耗时和错误原因，不保存原消息正文、独立发送者字段或凭据；最多记录 3 条链接，剔除 URL 凭据与片段，隐藏所有查询参数值。旧记录原位迁移，不推断会话。日志支持时间、来源、平台、结果，以及群 ID、UMO、链接或错误关键词组合筛选，在 SQLite 中执行筛选与分页。Token 统计只覆盖插件 AI 总结；Provider 返回用量时记精确值，否则显示基于文本长度的估算，并注明图片 Token 不包含在估算中。
+- 工作台与插件日志只展示插件自动解析运行记录，不拦截或读取 AstrBot 全局日志；解析日志、每日统计和 AI Token 用量通过后台任务持久化到插件数据目录的 SQLite，解析和总结不等待写入，插件正常卸载时等待落库，不设日志条数或统计时间上限。工作台默认近 14 天，支持今天、近 7 天、近 14 天、近 30 天及全部时间。日志只在管理界面提供，包含来源类型、原始会话 UMO、群 ID、发送人标识与显示名、平台、内容类型、脱敏候选链接、结果、耗时和错误原因，不保存原消息正文或凭据；最多记录 3 条链接，剔除 URL 凭据与片段，隐藏所有查询参数值。旧记录原位迁移，不推断会话。日志支持时间、来源、平台、内容类型、结果，以及群 ID、UMO、发送人标识、发送人名称、链接或错误关键词组合筛选，在 SQLite 中执行筛选与分页；导出按当前筛选条件导出全部匹配记录。Token 统计只覆盖插件 AI 总结；Provider 返回用量时记精确值，否则显示基于文本长度的估算，并注明图片 Token 不包含在估算中。
 - 群聊列表直接显示已配置群，不另建空的群聊名单菜单。内置模板由平台注册能力生成，可引用及设为默认，但不可改名、编辑规则或删除；只有自建模板可编辑。模板解析类型开关独立于平台全局开关；模板平台行须表达全选、部分选中和未纳入状态。
 - `_conf_schema.json` 的用户可见文案保持简洁：平台开关用一句话概括支持的内容类型；Cookies 配置只说明是否选填及用途；登录状态、填写格式、兼容限制和故障处理等详细说明放入 README，不堆叠在配置提示中。Cookies 分组仍需保留简短的敏感信息警告。
 - 不为单次需求增加兼容层、重复入口或无调用方的扩展点。
@@ -137,8 +138,8 @@ uv run ruff check .
 - 两者都记录稳定的项目事实、模块边界和实现约束
 
 **具体规则：**
-- 新增、删除或调整平台时，同步检查 `AGENTS.md`、`CLAUDE.md`、项目 Skill、README、`_conf_schema.json`、`metadata.yaml` 的描述字段、CHANGELOG 和平台清单测试。
-- 模块职责、公共 API、目录结构、配置项、依赖、命令权限或验证流程变化时，在同次变更中更新 `AGENTS.md` 和 `CLAUDE.md` 的对应项目事实，以及项目 Skill 的 AI 执行指南。
+- 新增、删除或调整平台时，同步检查 `AGENTS.md`、`CLAUDE.md`、README、`_conf_schema.json`、`metadata.yaml` 的描述字段、CHANGELOG 和平台清单测试。
+- 模块职责、公共 API、目录结构、配置项、依赖或命令权限变化时，在同次变更中更新 `AGENTS.md` 和 `CLAUDE.md` 的对应项目事实。功能、配置或其他项目事实变化不要求修改 Skill。
 - `AGENTS.md`/`CLAUDE.md` 记录稳定的项目事实、边界和索引；项目 Skill 记录 AI 的查找、实现、验证和交付流程，避免大段重复。
 - 普通功能开发可以更新 `metadata.yaml` 的描述和仓库地址；版本号按下方开发 PR 规则处理。README 版本徽章、Git 标签和 GitHub Release 只在正式发布流程中更新。
 

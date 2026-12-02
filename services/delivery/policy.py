@@ -53,6 +53,10 @@ class DeliveryPolicy:
             self.default_video_action,
         )
 
+    def send_video_preview(self) -> bool:
+        """返回发送视频前是否附带预览内容。"""
+        return self.settings.boolean("send_video_preview", True)
+
     def non_forward_message_limit(self) -> int:
         """返回非合并转发内容条数上限；-1 表示不限，0 表示不发送。"""
         value = self.settings.integer(

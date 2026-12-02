@@ -1,12 +1,14 @@
 """持久化插件解析日志、每日统计和 AI Token 用量。"""
 
 import asyncio
+import csv
+import io
 import json
 import os
 import re
 import sqlite3
 from collections import Counter, deque
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from math import ceil
@@ -35,6 +37,7 @@ _METRIC_COLUMNS = (
 )
 _RANGES = {"today": 1, "7d": 7, "14d": 14, "30d": 30}
 _LOG_PAGE_SIZE = 50
+_LOG_EXPORT_BATCH_SIZE = 500
 _LOG_STATUSES = ("success", "failure", "skipped")
 _Write = Callable[[sqlite3.Connection], None]
 
@@ -60,6 +63,9 @@ class PluginObservability:
         source: str = "",
         umo: str = "",
         group_id: str = "",
+        sender_id: str = "",
+        sender_name: str = "",
+        content_type: str = "",
         links: str = "",
         result: str = "",
         error_reason: str = "",
@@ -80,8 +86,9 @@ class PluginObservability:
                 connection.execute(
                     """INSERT INTO parse_logs
                     (created_at, day, platform, status, duration_ms, error_type,
-                     source, links_json, result, error_reason, umo, group_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                     source, links_json, result, error_reason, umo, group_id,
+                     sender_id, sender_name, content_type)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         now.isoformat(timespec="seconds"),
                         now.date().isoformat(),
@@ -95,6 +102,9 @@ class PluginObservability:
                         _safe_text(error_reason, 240),
                         _safe_text(umo, 1024),
                         _safe_text(group_id, 256),
+                        _safe_text(sender_id, 256),
+                        _safe_text(sender_name, 200),
+                        _safe_text(content_type, 100),
                     ),
                 )
                 _increment_daily(connection, now.date(), metrics)
@@ -193,24 +203,7 @@ class PluginObservability:
         filters = filters or {}
         page = filters.get("page", 1)
         page = max(1, page) if type(page) is int else 1
-        conditions, params = [], []
-        for key, operator in (("start", ">="), ("end", "<=")):
-            value = filters.get(key)
-            if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-                conditions.append(f"day {operator} ?")
-                params.append(value)
-        for key in ("source", "platform", "status"):
-            value = filters.get(key)
-            if isinstance(value, str) and value:
-                conditions.append(f"{key} = ?")
-                params.append(value[:100])
-        if isinstance(query := filters.get("query"), str) and (query := query.strip()):
-            conditions.append(
-                "(instr(lower(umo), ?) OR instr(lower(group_id), ?) OR "
-                "instr(lower(links_json), ?) OR instr(lower(error_reason), ?) OR "
-                "instr(lower(error_type), ?))"
-            )
-            params.extend([query[:512].lower()] * 5)
+        conditions, params = _log_conditions(filters)
         where = "WHERE " + " AND ".join(conditions) if conditions else ""
 
         def read(connection: sqlite3.Connection) -> dict[str, object]:
@@ -230,7 +223,8 @@ class PluginObservability:
             )
             rows = connection.execute(
                 f"""SELECT created_at, platform, status, duration_ms, error_type,
-                source, links_json, result, error_reason, umo, group_id FROM parse_logs
+                source, links_json, result, error_reason, umo, group_id, sender_id,
+                sender_name, content_type FROM parse_logs
                 {where} ORDER BY julianday(created_at) DESC, id DESC LIMIT ? OFFSET ?""",
                 (*params, _LOG_PAGE_SIZE, (current - 1) * _LOG_PAGE_SIZE),
             ).fetchall()
@@ -248,9 +242,105 @@ class PluginObservability:
                 "counts": totals,
                 "sources": _log_options(connection, "source"),
                 "platforms": _log_options(connection, "platform"),
+                "content_types": _log_options(connection, "content_type"),
             }
 
         return await self._query(read)
+
+    async def export_logs(
+        self,
+        filters: dict[str, object] | None = None,
+        cursor: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """分批导出符合筛选条件的日志，避免一次载入全部记录。"""
+        conditions, params = _log_conditions(filters or {})
+        if cursor is not None:
+            created_at = cursor.get("created_at")
+            row_id = cursor.get("id")
+            if not isinstance(created_at, str) or type(row_id) is not int or row_id < 1:
+                raise ValueError("日志导出游标无效")
+            conditions.append(
+                "(julianday(created_at) < julianday(?) OR "
+                "(julianday(created_at) = julianday(?) AND id < ?))"
+            )
+            params.extend((created_at, created_at, row_id))
+        where = "WHERE " + " AND ".join(conditions) if conditions else ""
+
+        def read(connection: sqlite3.Connection) -> dict[str, object]:
+            rows = connection.execute(
+                f"""SELECT id, created_at, source, umo, group_id, sender_id, sender_name, platform,
+                content_type,
+                links_json, status, result, duration_ms, error_type, error_reason
+                FROM parse_logs {where}
+                ORDER BY julianday(created_at) DESC, id DESC LIMIT ?""",
+                (*params, _LOG_EXPORT_BATCH_SIZE + 1),
+            ).fetchmany(_LOG_EXPORT_BATCH_SIZE + 1)
+            has_more = len(rows) > _LOG_EXPORT_BATCH_SIZE
+            rows = rows[:_LOG_EXPORT_BATCH_SIZE]
+            output = io.StringIO(newline="")
+            writer = csv.writer(output)
+            if cursor is None:
+                writer.writerow(
+                    (
+                        "时间",
+                        "来源会话",
+                        "UMO",
+                        "群 ID",
+                        "发送人标识",
+                        "发送人",
+                        "解析平台",
+                        "内容类型",
+                        "解析链接",
+                        "状态",
+                        "结果",
+                        "耗时毫秒",
+                        "错误类型",
+                        "错误原因",
+                    )
+                )
+            for row in rows:
+                values = (
+                    row["created_at"],
+                    row["source"],
+                    row["umo"],
+                    row["group_id"],
+                    row["sender_id"],
+                    row["sender_name"],
+                    row["platform"],
+                    row["content_type"],
+                    "\n".join(json.loads(row["links_json"])),
+                    row["status"],
+                    row["result"],
+                    row["duration_ms"],
+                    row["error_type"],
+                    row["error_reason"],
+                )
+                writer.writerow(tuple(_csv_safe(value) for value in values))
+            next_cursor = None
+            if has_more and rows:
+                last_row = rows[-1]
+                next_cursor = {
+                    "created_at": last_row["created_at"],
+                    "id": last_row["id"],
+                }
+            csv_text = output.getvalue()
+            if cursor is None:
+                csv_text = "\ufeff" + csv_text
+            return {"csv": csv_text, "next_cursor": next_cursor}
+
+        return await self._query(read)
+
+    async def export_logs_stream(
+        self, filters: dict[str, object] | None = None
+    ) -> AsyncIterator[str]:
+        """按有界数据库批次生成完整筛选日志的 CSV 文本块。"""
+        cursor = None
+        while True:
+            batch = await self.export_logs(filters, cursor)
+            yield str(batch["csv"])
+            cursor = batch["next_cursor"]
+            if cursor is None:
+                return
 
     def _enqueue(self, operation: _Write) -> None:
         self._pending.append(operation)
@@ -357,7 +447,13 @@ class PluginObservability:
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(parse_logs)")
             }
-            for column in ("umo", "group_id"):
+            for column in (
+                "umo",
+                "group_id",
+                "sender_id",
+                "sender_name",
+                "content_type",
+            ):
                 if column not in columns:
                     connection.execute(
                         f"ALTER TABLE parse_logs ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
@@ -381,6 +477,30 @@ def _log_row(row: sqlite3.Row) -> dict[str, object]:
     entry["time"] = entry.pop("created_at")
     entry["links"] = json.loads(entry.pop("links_json"))
     return entry
+
+
+def _log_conditions(filters: dict[str, object]) -> tuple[list[str], list[object]]:
+    conditions, params = [], []
+    for key, operator in (("start", ">="), ("end", "<=")):
+        value = filters.get(key)
+        if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            conditions.append(f"day {operator} ?")
+            params.append(value)
+    for key in ("source", "platform", "status", "content_type"):
+        value = filters.get(key)
+        if isinstance(value, str) and value:
+            conditions.append(f"{key} = ?")
+            params.append(value[:100])
+    if isinstance(query := filters.get("query"), str) and (query := query.strip()):
+        conditions.append(
+            "(instr(lower(umo), ?) OR instr(lower(group_id), ?) OR "
+            "instr(lower(sender_id), ?) OR instr(lower(sender_name), ?) OR "
+            "instr(lower(content_type), ?) OR "
+            "instr(lower(links_json), ?) OR "
+            "instr(lower(error_reason), ?) OR instr(lower(error_type), ?))"
+        )
+        params.extend([query[:512].lower()] * 8)
+    return conditions, params
 
 
 def _log_options(connection: sqlite3.Connection, column: str) -> list[str]:
@@ -415,6 +535,13 @@ def _safe_text(value: str, limit: int) -> str:
     value = _URL_PATTERN.sub("[链接]", str(value or ""))
     value = _SENSITIVE_VALUE.sub("[凭据已隐藏]", value)
     return " ".join(value.split())[:limit]
+
+
+def _csv_safe(value: object) -> object:
+    """避免文本字段被电子表格作为公式执行。"""
+    if isinstance(value, str) and value.lstrip(" \t\r\n")[:1] in {"=", "+", "-", "@"}:
+        return f"'{value}"
+    return value
 
 
 def _safe_links(value: str) -> list[str]:

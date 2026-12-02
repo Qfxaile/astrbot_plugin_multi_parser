@@ -96,6 +96,7 @@ class WeiboArticleContent:
         parser.feed(str(data.get("content") or ""))
         parser.close()
         result = ParseResult(platform=cls.name)
+        result.content.content_type = "文章"
         result.content.title = str(data.get("title") or "微博长文章")
         result.content.author = str(user["screen_name"])
         result.content.ordered_contents.extend(parser.contents)

@@ -153,6 +153,215 @@ async def test_login_sends_qr_and_saves_cookie_without_echoing_secret():
 
 
 @pytest.mark.asyncio
+async def test_web_login_returns_qr_then_saves_cookie_and_hides_session_key():
+    config = SavingConfig(cookies={"bilibili_cookies": ""})
+    provider = FakeLoginProvider(
+        [LoginPollResult(LoginPollState.SUCCESS, "SESSDATA=web-secret")],
+        user=PlatformUser(user_id="12345", display_name="Web 用户"),
+    )
+    service = AuthenticationService(
+        config, provider_factories={"B站": lambda: provider}
+    )
+    service._poller.poll_interval_seconds = 0
+
+    started = await service.start_web_login("B站")
+
+    assert started["status"] == "waiting"
+    assert started["qr"] == "data:image/png;base64,cG5nLWRhdGE="
+    assert "qr" not in service.web_login_status("B站")
+    assert service.web_login_status("B站", include_qr=True)["qr"] == started["qr"]
+    assert "secret-key" not in str(started)
+    for _ in range(20):
+        status = service.web_login_status("B站")
+        if status["status"] == "success":
+            break
+        await asyncio.sleep(0)
+
+    assert status["status"] == "success"
+    assert "Web 用户" in status["message"]
+    assert "qr" not in status
+    assert config["cookies"]["bilibili_cookies"].startswith("SESSDATA=")
+    assert provider.closed is True
+
+
+@pytest.mark.asyncio
+async def test_web_login_uses_jpeg_mime_type_for_qr_data_url():
+    class JpegProvider(FakeLoginProvider):
+        async def create_qr_challenge(self):
+            challenge = await super().create_qr_challenge()
+            return QRLoginChallenge(
+                challenge.session_key,
+                b"\xff\xd8\xffjpeg-data",
+                challenge.expires_in_seconds,
+            )
+
+        async def poll_qr_status(self, session_key):
+            return LoginPollResult(LoginPollState.WAITING)
+
+    provider = JpegProvider([])
+    service = AuthenticationService({}, provider_factories={"B站": lambda: provider})
+
+    started = await service.start_web_login("B站")
+
+    assert started["qr"].startswith("data:image/jpeg;base64,")
+    await service.cancel_web_login("B站")
+    await service.close()
+
+
+@pytest.mark.asyncio
+async def test_web_login_cancellation_releases_platform_session():
+    class WaitingProvider(FakeLoginProvider):
+        async def poll_qr_status(self, session_key):
+            return LoginPollResult(LoginPollState.WAITING)
+
+    provider = WaitingProvider([])
+    service = AuthenticationService({}, provider_factories={"B站": lambda: provider})
+
+    await service.start_web_login("B站")
+    cancelled = await service.cancel_web_login("B站")
+
+    assert cancelled["status"] == "cancelled"
+    assert provider.closed is True
+    assert await service._sessions.active_platforms() == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_web_login_cancel_interrupts_inflight_provider_poll_immediately():
+    poll_started = asyncio.Event()
+    providers = []
+
+    class BlockingProvider(FakeLoginProvider):
+        async def poll_qr_status(self, session_key):
+            poll_started.set()
+            await asyncio.Event().wait()
+
+    def create_provider():
+        provider = BlockingProvider([])
+        providers.append(provider)
+        return provider
+
+    service = AuthenticationService({}, provider_factories={"B站": create_provider})
+    await service.start_web_login("B站")
+    await poll_started.wait()
+
+    cancelled = await service.cancel_web_login("B站")
+
+    assert cancelled["status"] == "cancelled"
+    assert providers[0].closed is True
+    assert await service._sessions.active_platforms() == frozenset()
+
+    restarted = await service.start_web_login("B站")
+    assert restarted["status"] == "waiting"
+    await service.cancel_web_login("B站")
+
+
+@pytest.mark.asyncio
+async def test_web_login_does_not_start_polling_after_service_close_during_qr_creation():
+    creation_started = asyncio.Event()
+    finish_creation = asyncio.Event()
+
+    class DelayedProvider(FakeLoginProvider):
+        async def create_qr_challenge(self):
+            creation_started.set()
+            await finish_creation.wait()
+            return await super().create_qr_challenge()
+
+    provider = DelayedProvider([])
+    service = AuthenticationService({}, provider_factories={"B站": lambda: provider})
+    starting = asyncio.create_task(service.start_web_login("B站"))
+    await creation_started.wait()
+
+    await service.close()
+    finish_creation.set()
+
+    with pytest.raises(ValueError, match="登录会话已结束"):
+        await starting
+    assert service.web_login_status("B站")["status"] == "idle"
+    assert service._web_login_tasks == {}
+    assert provider.closed is True
+
+
+@pytest.mark.asyncio
+async def test_web_login_request_cancellation_cleans_up_provider_and_session():
+    creation_started = asyncio.Event()
+
+    class DelayedProvider(FakeLoginProvider):
+        async def create_qr_challenge(self):
+            creation_started.set()
+            await asyncio.Event().wait()
+
+    provider = DelayedProvider([])
+    service = AuthenticationService({}, provider_factories={"B站": lambda: provider})
+    starting = asyncio.create_task(service.start_web_login("B站"))
+    await creation_started.wait()
+
+    starting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await starting
+
+    assert provider.closed is True
+    assert await service._sessions.active_platforms() == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_web_login_cancellation_during_session_recheck_cleans_up_provider():
+    current_check_started = asyncio.Event()
+    provider = FakeLoginProvider([])
+    service = AuthenticationService({}, provider_factories={"B站": lambda: provider})
+    original_is_current = service._sessions.is_current
+
+    async def delayed_is_current(platform_name, attempt):
+        current_check_started.set()
+        await asyncio.Event().wait()
+        return await original_is_current(platform_name, attempt)
+
+    service._sessions.is_current = delayed_is_current
+    starting = asyncio.create_task(service.start_web_login("B站"))
+    await current_check_started.wait()
+
+    starting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await starting
+
+    assert provider.closed is True
+    assert await service._sessions.active_platforms() == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_web_login_cancellation_while_rechecking_session_does_not_save_cookie():
+    current_check_started = asyncio.Event()
+    config = SavingConfig(cookies={"bilibili_cookies": "SESSDATA=previous-secret"})
+    provider = FakeLoginProvider(
+        [LoginPollResult(LoginPollState.SUCCESS, "SESSDATA=new-secret")]
+    )
+    service = AuthenticationService(
+        config, provider_factories={"B站": lambda: provider}
+    )
+    original_is_current = service._sessions.is_current
+    calls = 0
+
+    async def delayed_is_current(platform_name, attempt):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            current_check_started.set()
+            await asyncio.Event().wait()
+        return await original_is_current(platform_name, attempt)
+
+    service._sessions.is_current = delayed_is_current
+    await service.start_web_login("B站")
+    await current_check_started.wait()
+    task = service._web_login_tasks["B站"]
+
+    cancelled = await service.cancel_web_login("B站")
+
+    assert cancelled["status"] == "cancelled"
+    assert task.cancelled()
+    assert config["cookies"]["bilibili_cookies"] == "SESSDATA=previous-secret"
+    assert config.save_calls == 0
+
+
+@pytest.mark.asyncio
 async def test_logout_during_user_lookup_prevents_login_success_and_cookie_restore():
     lookup_started = asyncio.Event()
     finish_lookup = asyncio.Event()
