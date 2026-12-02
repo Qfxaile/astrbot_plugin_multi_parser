@@ -93,11 +93,12 @@ function mountLogs(root, bridge) {
   async function exportLogs() {
     exportButton.disabled = true;
     count.textContent = "正在导出筛选结果…";
+    const exportFilters = { ...filterValues };
     try {
       const chunks = [];
       let cursor;
       do {
-        const data = await bridge.apiPost("logs/export", { ...filterValues, cursor });
+        const data = await bridge.apiPost("logs/export", { ...exportFilters, cursor });
         if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
         chunks.push(data.csv);
         cursor = data.next_cursor || null;
