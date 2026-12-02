@@ -387,14 +387,19 @@ async def test_web_logs_export_api_returns_csv_without_caching(monkeypatch):
         "request",
         SimpleNamespace(json=AsyncMock(return_value={"status": "success"})),
     )
-    plugin._services.observability.export_logs = AsyncMock(return_value="\ufeff时间\n")
+    plugin._services.observability.export_logs = AsyncMock(
+        return_value={"csv": "\ufeff时间\n", "next_cursor": None}
+    )
 
     response = await plugin._web_logs_export_api()
 
     assert response.headers["cache-control"] == "no-store"
-    assert json.loads(response.body)["data"]["csv"].startswith("\ufeff")
+    assert json.loads(response.body)["data"] == {
+        "csv": "\ufeff时间\n",
+        "next_cursor": None,
+    }
     plugin._services.observability.export_logs.assert_awaited_once_with(
-        {"status": "success"}
+        {"status": "success"}, cursor=None
     )
 
 

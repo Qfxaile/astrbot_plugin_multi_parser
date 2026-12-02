@@ -37,6 +37,7 @@ _METRIC_COLUMNS = (
 )
 _RANGES = {"today": 1, "7d": 7, "14d": 14, "30d": 30}
 _LOG_PAGE_SIZE = 50
+_LOG_EXPORT_BATCH_SIZE = 500
 _LOG_STATUSES = ("success", "failure", "skipped")
 _Write = Callable[[sqlite3.Connection], None]
 
@@ -246,40 +247,57 @@ class PluginObservability:
 
         return await self._query(read)
 
-    async def export_logs(self, filters: dict[str, object] | None = None) -> str:
-        """导出符合筛选条件的全部日志为 UTF-8 CSV。"""
+    async def export_logs(
+        self,
+        filters: dict[str, object] | None = None,
+        cursor: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """分批导出符合筛选条件的日志，避免一次载入全部记录。"""
         conditions, params = _log_conditions(filters or {})
+        if cursor is not None:
+            created_at = cursor.get("created_at")
+            row_id = cursor.get("id")
+            if not isinstance(created_at, str) or type(row_id) is not int or row_id < 1:
+                raise ValueError("日志导出游标无效")
+            conditions.append(
+                "(julianday(created_at) < julianday(?) OR "
+                "(julianday(created_at) = julianday(?) AND id < ?))"
+            )
+            params.extend((created_at, created_at, row_id))
         where = "WHERE " + " AND ".join(conditions) if conditions else ""
 
-        def read(connection: sqlite3.Connection) -> str:
+        def read(connection: sqlite3.Connection) -> dict[str, object]:
             rows = connection.execute(
-                f"""SELECT created_at, source, umo, group_id, sender_id, sender_name, platform,
+                f"""SELECT id, created_at, source, umo, group_id, sender_id, sender_name, platform,
                 content_type,
                 links_json, status, result, duration_ms, error_type, error_reason
                 FROM parse_logs {where}
-                ORDER BY julianday(created_at) DESC, id DESC""",
-                params,
-            ).fetchall()
+                ORDER BY julianday(created_at) DESC, id DESC LIMIT ?""",
+                (*params, _LOG_EXPORT_BATCH_SIZE + 1),
+            ).fetchmany(_LOG_EXPORT_BATCH_SIZE + 1)
+            has_more = len(rows) > _LOG_EXPORT_BATCH_SIZE
+            rows = rows[:_LOG_EXPORT_BATCH_SIZE]
             output = io.StringIO(newline="")
             writer = csv.writer(output)
-            writer.writerow(
-                (
-                    "时间",
-                    "来源会话",
-                    "UMO",
-                    "群 ID",
-                    "发送人标识",
-                    "发送人",
-                    "解析平台",
-                    "内容类型",
-                    "解析链接",
-                    "状态",
-                    "结果",
-                    "耗时毫秒",
-                    "错误类型",
-                    "错误原因",
+            if cursor is None:
+                writer.writerow(
+                    (
+                        "时间",
+                        "来源会话",
+                        "UMO",
+                        "群 ID",
+                        "发送人标识",
+                        "发送人",
+                        "解析平台",
+                        "内容类型",
+                        "解析链接",
+                        "状态",
+                        "结果",
+                        "耗时毫秒",
+                        "错误类型",
+                        "错误原因",
+                    )
                 )
-            )
             for row in rows:
                 values = (
                     row["created_at"],
@@ -298,7 +316,17 @@ class PluginObservability:
                     row["error_reason"],
                 )
                 writer.writerow(tuple(_csv_safe(value) for value in values))
-            return "\ufeff" + output.getvalue()
+            next_cursor = None
+            if has_more and rows:
+                last_row = rows[-1]
+                next_cursor = {
+                    "created_at": last_row["created_at"],
+                    "id": last_row["id"],
+                }
+            csv_text = output.getvalue()
+            if cursor is None:
+                csv_text = "\ufeff" + csv_text
+            return {"csv": csv_text, "next_cursor": next_cursor}
 
         return await self._query(read)
 

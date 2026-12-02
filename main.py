@@ -442,8 +442,9 @@ class MultiParserPlugin(Star):
         """导出当前筛选条件匹配的全部插件解析日志。"""
         payload = await web.request.json()
         try:
-            csv_text = await self._services.observability.export_logs(
-                payload if isinstance(payload, dict) else None
+            export = await self._services.observability.export_logs(
+                payload if isinstance(payload, dict) else None,
+                cursor=payload.get("cursor") if isinstance(payload, dict) else None,
             )
         except Exception:
             logger.exception("导出插件 SQLite 解析日志失败")
@@ -451,7 +452,7 @@ class MultiParserPlugin(Star):
                 "插件解析日志导出失败，请检查 AstrBot 服务日志。", status_code=500
             )
         return web.json_response(
-            {"status": "ok", "data": {"csv": csv_text}},
+            {"status": "ok", "data": export},
             headers={"Cache-Control": "no-store"},
         )
 
