@@ -95,31 +95,59 @@ function mountLogs(root, bridge) {
     count.textContent = "正在导出筛选结果…";
     const exportFilters = { ...filterValues };
     let writable;
+    const chunks = [];
     try {
-      if (typeof window.showSaveFilePicker !== "function") {
-        throw new Error("当前浏览器不支持分批导出文件写入，请使用支持文件写入的浏览器重试。");
+      if (typeof window.showSaveFilePicker === "function") {
+        try {
+          const fileHandle = await window.showSaveFilePicker({
+            suggestedName: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv`,
+            types: [{ description: "CSV 文件", accept: { "text/csv": [".csv"] } }],
+          });
+          writable = await fileHandle.createWritable();
+        } catch (error) {
+          if (error?.name === "AbortError") throw error;
+        }
       }
-      const fileHandle = await window.showSaveFilePicker({
-        suggestedName: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv`,
-        types: [{ description: "CSV 文件", accept: { "text/csv": [".csv"] } }],
-      });
-      writable = await fileHandle.createWritable();
       let cursor;
       do {
         const data = await bridge.apiPost("logs/export", { ...exportFilters, cursor });
         if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
-        await writable.write(data.csv);
+        if (writable) {
+          await writable.write(data.csv);
+        } else {
+          chunks.push(data.csv);
+        }
         cursor = data.next_cursor || null;
       } while (cursor);
-      await writable.close();
-      writable = null;
+      if (writable) {
+        await writable.close();
+        writable = null;
+      } else {
+        downloadCsv(chunks);
+      }
       count.textContent = "日志已导出";
     } catch (error) {
       if (writable) await writable.abort().catch(() => {});
-      count.textContent = error?.message || "日志导出失败，请重试。";
+      count.textContent = error?.name === "AbortError"
+        ? "已取消日志导出"
+        : error?.message || "日志导出失败，请重试。";
     } finally {
       exportButton.disabled = false;
     }
+  }
+
+  function downloadCsv(chunks) {
+    const blob = new Blob(chunks, { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = element("a", {
+      href: url,
+      download: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv`,
+      hidden: "",
+    });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function renderPage({ rows, counts, total, matched, page: currentPage, page_size: pageSize, ...choices }) {
