@@ -107,21 +107,47 @@ async def test_log_export_includes_all_filtered_rows_and_sanitized_fields(tmp_pa
     service.record_parse("bilibili", "failure", 1, content_type="文章")
     await service.flush()
 
-    filtered = await service.export_logs(
+    export = await service.export_logs(
         {"platform": "douyin", "content_type": "视频", "page": 1}
     )
-    rows = list(csv.reader(io.StringIO(filtered.removeprefix("\ufeff"))))
+    rows = list(csv.reader(io.StringIO(export["csv"].removeprefix("\ufeff"))))
 
     assert len(rows) == 54
     assert rows[0][4:8] == ["发送人标识", "发送人", "解析平台", "内容类型"]
     assert rows[1][5] == '\'=HYPERLINK("[链接]")'
     assert rows[1][7] == "视频"
-    assert "private" not in filtered
+    assert "private" not in export["csv"]
+    assert export["next_cursor"] is None
     assert (await service.logs({"content_type": "文章"}))["content_types"] == [
         "文章",
         "视频",
     ]
     assert (await service.logs({"query": "789"}))["matched"] == 53
+
+
+async def test_log_export_uses_stable_bounded_batches(tmp_path):
+    service = PluginObservability(tmp_path / "observability.sqlite3")
+    for index in range(1007):
+        service.record_parse("douyin", "success", index, result=str(index))
+    await service.flush()
+
+    cursor = None
+    exported = []
+    batch_sizes = []
+    while True:
+        batch = await service.export_logs(cursor=cursor)
+        lines = batch["csv"].removeprefix("\ufeff").splitlines()
+        if cursor is None:
+            lines = lines[1:]
+        exported.extend(lines)
+        batch_sizes.append(len(lines))
+        cursor = batch["next_cursor"]
+        if cursor is None:
+            break
+
+    assert batch_sizes == [500, 500, 7]
+    assert len(exported) == 1007
+    assert len(set(exported)) == 1007
 
 
 async def test_existing_log_database_keeps_rows_when_adding_session_fields(tmp_path):

@@ -93,10 +93,17 @@ function mountLogs(root, bridge) {
   async function exportLogs() {
     exportButton.disabled = true;
     count.textContent = "正在导出筛选结果…";
+    const exportFilters = { ...filterValues };
     try {
-      const data = await bridge.apiPost("logs/export", { ...filterValues });
-      if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
-      const blob = new Blob([data.csv], { type: "text/csv;charset=utf-8" });
+      const chunks = [];
+      let cursor;
+      do {
+        const data = await bridge.apiPost("logs/export", { ...exportFilters, cursor });
+        if (typeof data?.csv !== "string") throw new Error("日志导出响应格式无效。");
+        chunks.push(data.csv);
+        cursor = data.next_cursor || null;
+      } while (cursor);
+      const blob = new Blob(chunks, { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = element("a", { href: url, download: `插件解析日志-${new Date().toISOString().slice(0, 10)}.csv` });
       link.click();
