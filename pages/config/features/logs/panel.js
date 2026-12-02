@@ -4,6 +4,7 @@ import { logButton, logRow, createLogDetails, STATUS_LABELS } from "./rows.js";
 import { createLogFilters } from "./filters.js";
 
 const filterValues = {};
+const MAX_FALLBACK_EXPORT_BYTES = 4 * 1024 * 1024;
 let panel;
 
 export function loadLogs(bridge, platforms = []) {
@@ -96,6 +97,8 @@ function mountLogs(root, bridge) {
     const exportFilters = { ...filterValues };
     let writable;
     const chunks = [];
+    let fallbackBytes = 0;
+    let usingDownloadFallback = typeof window.showSaveFilePicker !== "function";
     try {
       if (typeof window.showSaveFilePicker === "function") {
         try {
@@ -106,7 +109,11 @@ function mountLogs(root, bridge) {
           writable = await fileHandle.createWritable();
         } catch (error) {
           if (error?.name === "AbortError") throw error;
+          usingDownloadFallback = true;
         }
+      }
+      if (usingDownloadFallback) {
+        count.textContent = "当前环境使用浏览器下载回退，最多导出 4 MiB…";
       }
       let cursor;
       do {
@@ -115,6 +122,12 @@ function mountLogs(root, bridge) {
         if (writable) {
           await writable.write(data.csv);
         } else {
+          fallbackBytes += new TextEncoder().encode(data.csv).byteLength;
+          if (fallbackBytes > MAX_FALLBACK_EXPORT_BYTES) {
+            throw new Error(
+              "当前页面无法流式写入文件，浏览器下载回退上限为 4 MiB。本次导出已停止，请在支持文件写入的环境重试。",
+            );
+          }
           chunks.push(data.csv);
         }
         cursor = data.next_cursor || null;
